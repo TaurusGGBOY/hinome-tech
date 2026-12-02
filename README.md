@@ -59,6 +59,7 @@ Worker 的私有 D1 保存投稿和审核进度。边缘请求限制、近一小
 - `worker/wrangler.toml` 指向生产 D1。只在目标数据库应用 `worker/migrations`。Worker 的 `PRIVATE_KEY` 用于生成不保存原始 IP 的限流键。保持稳定，轮换时以前的网络限流键会失效。
 - `bridge/` 是 Google Cloud Run 的独立飞书服务。专用服务身份只读取自己的访问凭据和现有飞书应用密钥。它只允许创建和回查当前审批定义的站长实例。Worker 用 `FEISHU_BRIDGE_URL` 和加密的 `FEISHU_BRIDGE_TOKEN` 连接。飞书应用密钥保存在私有 Google Cloud 项目，提供给审批服务的运行时。
 - `PUBLISH_TOKEN` 是 Worker 的发布队列访问密钥，与仓库 Actions 的 `RECOMMENDATION_PUBLISH_TOKEN` 值一致。GitHub 使用单次运行的仓库权限提交通过的目录内容，不需要单独的个人访问令牌。
+- `GITHUB_REPO` 与 `GITHUB_DISPATCH_TOKEN` 用于让 Worker 在定时任务中主动通过 GitHub REST API 触发 `publish.yml`（共享 25 分钟认领锁，失败自动回滚锁）；`.github/workflows/recommendations.yml` 保留为兜底与手动触发入口。
 - `INTAKE_MODE` 可设为 `closed`、`test`、`live`。部署时显式给定运行模式。test 模式仅受保护的 `POST /internal/test` 可建测试单；测试单有「联调·不公开」标识，不会进入更新记录或发布队列。测试完成后可使用已部署模式的回查任务验证编辑；操作时仅查询需要的状态字段。
 - 本地运行 `npm run test:recommend`（Node 22 或更新）和 `npm run test:browser`。浏览器表单测试拦截投稿请求，不会给真实飞书审批添加单据。
 

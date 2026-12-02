@@ -747,3 +747,80 @@ test('post-approval progress reports every 5 minutes until published, skipping t
   assert.equal(progressReports.length, 5);
   assert.equal(formatProgressMessage({ ...sql.prepare('SELECT * FROM submissions WHERE id=?').get(liveId) }, now).includes('发布完成'), true);
 });
+
+test('worker actively dispatches publish.yml when GitHub dispatch is configured and rolls back on failure', async (t) => {
+  const { sql, env, request } = fixture();
+  env.GITHUB_REPO = 'TaurusGGBOY/hinome-tech';
+  env.GITHUB_DISPATCH_TOKEN = 'ghp_test_dispatch_token';
+  env.PROGRESS_REPORTING = 'on';
+  let now = testTime;
+  t.mock.method(Date, 'now', () => now);
+  env.AI = { run: async () => ({ response: modelFields }) };
+
+  let dispatchMode = 'ok';
+  const dispatches = [];
+  const progressReports = [];
+  t.mock.method(globalThis, 'fetch', async (input, options) => {
+    const url = new URL(input);
+    if (url.href === 'https://api.github.com/repos/TaurusGGBOY/hinome-tech/actions/workflows/publish.yml/dispatches') {
+      assert.equal(options.method, 'POST');
+      assert.equal(options.headers.Authorization, 'Bearer ghp_test_dispatch_token');
+      dispatches.push(JSON.parse(options.body));
+      if (dispatchMode === 'throw') throw new Error('network error');
+      if (dispatchMode === '500') return new Response('err', { status: 500 });
+      return new Response(null, { status: 204 });
+    }
+    if (url.href === env.FEISHU_BRIDGE_URL + '/progress') {
+      const payload = JSON.parse(options.body);
+      progressReports.push(payload);
+      return Response.json({ messageId: 'om_prog_' + progressReports.length });
+    }
+    if (url.href.startsWith(proposed.url)) {
+      return new Response(sourceText);
+    }
+    throw new Error('Unexpected fetch: ' + url.href);
+  });
+
+  assert.equal((await request('/submit', proposed)).status, 202);
+  assert.equal((await request('/submit', { ...proposed, url: proposed.url + '/second' })).status, 202);
+  const firstId = sql.prepare('SELECT id FROM submissions WHERE url=?').get(proposed.url).id;
+  const secondId = sql.prepare('SELECT id FROM submissions WHERE url=?').get(proposed.url + '/second').id;
+  sql.prepare("UPDATE submissions SET state='edit', decided=?, updated=?, next_at=0 WHERE id=?").run(now - 1000, now - 1000, firstId);
+  sql.prepare("UPDATE submissions SET state='publish', edited=?, decided=?, updated=?, next_at=0 WHERE id=?").run(JSON.stringify(edit), now, now, secondId);
+
+  // If GitHub returns 500, publish_dispatch_at is rolled back so next tick retries cleanly.
+  dispatchMode = '500';
+  await runJobs(env);
+  assert.equal(dispatches.length, 1);
+  assert.deepEqual(dispatches[0], { ref: 'main', inputs: { recommendation_id: firstId } });
+  assert.equal(sql.prepare('SELECT publish_dispatch_at FROM submissions WHERE id=?').get(firstId).publish_dispatch_at, null);
+  assert.match(progressReports[0].text, /等待 GitHub Actions 发布队列认领/);
+
+  // If GitHub throws, publish_dispatch_at is also rolled back.
+  now += 5 * 60_000;
+  dispatchMode = 'throw';
+  await runJobs(env);
+  assert.equal(dispatches.length, 2);
+  assert.equal(sql.prepare('SELECT publish_dispatch_at FROM submissions WHERE id=?').get(firstId).publish_dispatch_at, null);
+
+  // When GitHub accepts (204), publish_dispatch_at is recorded and progress shows dispatched.
+  now += 5 * 60_000;
+  dispatchMode = 'ok';
+  await runJobs(env);
+  assert.equal(dispatches.length, 3);
+  assert.deepEqual(dispatches[2], { ref: 'main', inputs: { recommendation_id: firstId } });
+  assert.equal(sql.prepare('SELECT publish_dispatch_at FROM submissions WHERE id=?').get(firstId).publish_dispatch_at, now);
+  assert.match(progressReports.filter((r) => r.id === firstId).at(-1).text, /已进入 GitHub Actions 发布队列/);
+  assert.match(progressReports.filter((r) => r.id === secondId).at(-1).text, /等待 GitHub Actions 发布队列认领/);
+
+  // Within 25 minutes, another tick does not dispatch again (neither firstId nor secondId).
+  now += 5 * 60_000;
+  await runJobs(env);
+  assert.equal(dispatches.length, 3);
+
+  // After 25 minutes, if still in publish, it re-dispatches.
+  now += 21 * 60_000;
+  await runJobs(env);
+  assert.equal(dispatches.length, 4);
+  assert.deepEqual(dispatches[3], { ref: 'main', inputs: { recommendation_id: firstId } });
+});

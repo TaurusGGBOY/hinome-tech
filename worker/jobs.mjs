@@ -5,6 +5,7 @@ import { inspectSource } from './source-content.mjs';
 const minute = 60_000;
 const day = 1440 * minute;
 const leaseLength = 150_000;
+const dispatchWindow = 25 * minute;
 const cardDeliveryWindow = 50 * minute;
 const progressInterval = 4 * minute;
 const textModel = '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
@@ -30,6 +31,54 @@ async function claim(db, state, limit) {
       AND (leased_until IS NULL OR leased_until < ?) ORDER BY next_at LIMIT ?)
     RETURNING *`, lease, now + leaseLength, state, now, now, limit).all();
   return results;
+}
+
+export async function claimPublication(db, now = Date.now()) {
+  const cutoff = now - dispatchWindow;
+  const row = await query(db, `UPDATE submissions SET publish_dispatch_at = ?
+    WHERE id = (SELECT id FROM submissions WHERE state = 'publish' AND test = 0
+      AND (publish_dispatch_at IS NULL OR publish_dispatch_at < ?)
+      ORDER BY decided LIMIT 1)
+    AND NOT EXISTS (SELECT 1 FROM submissions WHERE state = 'publish' AND publish_dispatch_at >= ?)
+    RETURNING id`, now, cutoff, cutoff).first();
+  return row?.id ?? null;
+}
+
+export async function dispatchPublications(env, now = Date.now()) {
+  if (!env.GITHUB_DISPATCH_TOKEN || !env.GITHUB_REPO ||
+      !/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(env.GITHUB_REPO)) {
+    return null;
+  }
+  const id = await claimPublication(env.DB, now);
+  if (!id) return null;
+  let dispatched = false;
+  try {
+    const response = await fetch(
+      `https://api.github.com/repos/${env.GITHUB_REPO}/actions/workflows/publish.yml/dispatches`,
+      {
+        method: 'POST',
+        headers: {
+          Authorization: 'Bearer ' + env.GITHUB_DISPATCH_TOKEN,
+          Accept: 'application/vnd.github+json',
+          'Content-Type': 'application/json',
+          'User-Agent': 'hinome-tech-recommendations',
+          'X-GitHub-Api-Version': '2022-11-28',
+        },
+        body: JSON.stringify({ ref: 'main', inputs: { recommendation_id: id } }),
+        redirect: 'manual',
+        signal: AbortSignal.timeout(15_000),
+      },
+    );
+    dispatched = response.ok;
+  } catch {
+    dispatched = false;
+  }
+  if (!dispatched) {
+    await query(env.DB, `UPDATE submissions SET publish_dispatch_at = NULL
+      WHERE id = ? AND state = 'publish' AND publish_dispatch_at = ?`, id, now).run();
+    return null;
+  }
+  return id;
 }
 
 async function advance(db, row, state, columns = {}, delay = 0) {
@@ -336,6 +385,7 @@ export async function runJobs(env) {
       }));
     }
   }
+  await dispatchPublications(env);
   await reportProgress(env);
   const now = Date.now();
   await query(db, `UPDATE submissions SET opinion = NULL, ip_key = '', title = '', description = '', tags = '[]',

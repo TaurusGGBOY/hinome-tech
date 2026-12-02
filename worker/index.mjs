@@ -1,5 +1,5 @@
 import { editedFields, linkKey, receiptPattern, submission } from './fields.mjs';
-import { checkPublication, runJobs } from './jobs.mjs';
+import { checkPublication, claimPublication, runJobs } from './jobs.mjs';
 import { applyCardAction } from './card-review.mjs';
 import { digest, equal, query } from './security.mjs';
 
@@ -85,14 +85,7 @@ async function publication(request, env, path) {
     return submit(env, await readJson(request), 'operator-test', true);
   }
   if (path === '/internal/claim' && request.method === 'POST') {
-    const now = Date.now();
-    const row = await query(db, `UPDATE submissions SET publish_dispatch_at = ?
-      WHERE id = (SELECT id FROM submissions WHERE state = 'publish' AND test = 0
-        AND (publish_dispatch_at IS NULL OR publish_dispatch_at < ?)
-        ORDER BY decided LIMIT 1)
-      AND NOT EXISTS (SELECT 1 FROM submissions WHERE state = 'publish' AND publish_dispatch_at >= ?)
-      RETURNING id`, now, now - 25 * minute, now - 25 * minute).first();
-    return [200, { id: row?.id ?? null }];
+    return [200, { id: await claimPublication(db) }];
   }
   const match = /^\/internal\/publication\/([^/]+)$/.exec(path);
   if (!match || !receiptPattern.test(match[1])) return error(404, 'Not found');
