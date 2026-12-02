@@ -26,5 +26,17 @@ window.HINOME_RECOMMENDATIONS = [
       "弹幕",
       "直播回放"
     ]
+  },
+  {
+    "id": "d1f91d4e-10fd-4655-85db-6aee94c8acb3",
+    "url": "https://www.bilibili.com/video/BV1Fx1KzSEpv",
+    "title": "火羽市长的日常",
+    "section": "二创作品",
+    "description": "火羽市长与市民互动的日常生活动画短片",
+    "tags": [
+      "动画短片",
+      "市长日常",
+      "二创作品"
+    ]
   }
 ];

@@ -1,5 +1,18 @@
 [
   {
+    "version": "v0.4.16",
+    "date": "2026-12-03",
+    "title": "资源收录",
+    "resources": [
+      {
+        "title": "火羽市长的日常",
+        "url": "https://www.bilibili.com/video/BV1Fx1KzSEpv",
+        "section": "二创作品",
+        "description": "火羽市长与市民互动的日常生活动画短片"
+      }
+    ]
+  },
+  {
     "version": "v0.4.15",
     "date": "2026-11-28",
     "title": "收录直播存档",
