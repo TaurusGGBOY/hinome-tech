@@ -578,3 +578,69 @@ footer {
 .updates-dialog li + li { margin-top: .25rem; }
 #updates-status:empty { display: none; }
 #updates-list { margin-top: .65rem; padding-inline-end: .35rem; overflow-y: auto; }
+
+/* --- 大小姐躲在左侧面板后歪头偷看效果 --- */
+.catalog-stage {
+  position: relative;
+}
+#catalog {
+  position: relative;
+  z-index: 1;
+}
+.hinome-peek {
+  position: absolute;
+  right: 100%;
+  top: 44px;
+  z-index: 0;
+  width: clamp(96px, calc((100vw - 1160px) * 0.49), 185px);
+  height: 292px;
+  overflow: hidden;
+  pointer-events: none;
+  user-select: none;
+}
+.hinome-peek-img {
+  position: absolute;
+  right: 0;
+  top: 26px;
+  display: block;
+  width: 248px;
+  max-width: none;
+  height: auto;
+  pointer-events: auto;
+  cursor: pointer;
+  transform-origin: 54% 86%;
+  transform: translateX(150px) rotate(-11deg) scale(0.75);
+  filter: brightness(0.93) contrast(1.03) saturate(0.97)
+    drop-shadow(0 8px 16px rgba(7, 15, 28, 0.52));
+  transition: transform 0.38s cubic-bezier(0.22, 1, 0.36, 1), filter 0.3s ease;
+  animation: hinome-peek-idle 6.4s ease-in-out infinite;
+  will-change: transform;
+}
+.hinome-peek-img:hover {
+  animation: none;
+  transform: translateX(112px) rotate(-15deg) scale(0.96);
+  filter: brightness(0.97) contrast(1.03) saturate(0.99)
+    drop-shadow(0 10px 22px rgba(7, 15, 28, 0.62));
+}
+
+@keyframes hinome-peek-idle {
+  0%, 100% {
+    transform: translateX(150px) rotate(-11deg) scale(0.75);
+  }
+  50% {
+    transform: translateX(145px) rotate(-12deg) scale(0.76);
+  }
+}
+
+@media (max-width: 1239px) {
+  .hinome-peek {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hinome-peek-img {
+    animation: none;
+    transition: none;
+  }
+}

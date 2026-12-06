@@ -161,10 +161,60 @@ async function main() {
       await footer.getByRole('button', { name: '关于本站' }).click();
       const siteDialog = page.getByRole('dialog', { name: '关于本站' });
       assert(await siteDialog.getByRole('link', { name: 'GitHub 反馈' }).isVisible());
+      assert(await siteDialog.getByRole('link', { name: '时风瞬K' }).isVisible());
+      assert.equal(
+        await siteDialog.getByRole('link', { name: '时风瞬K' }).getAttribute('href'),
+        'https://space.bilibili.com/361092442',
+      );
+      assert(await siteDialog.getByRole('link', { name: /大小姐谈二创/ }).isVisible());
       assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
       await siteDialog.getByRole('button', { name: '关闭关于本站' }).click();
       assert.equal(await siteDialog.count(), 0);
       assert.equal(page.url(), homeUrl);
+
+      const peekContainer = page.locator('#hinome-peek');
+      const peekImg = page.locator('#hinome-peek-img');
+      if (viewport.width >= 1240) {
+        await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
+        assert.equal(await peekImg.isVisible(), true);
+        assert.equal(
+          await peekImg.evaluate((el) => el.complete && el.naturalWidth > 0),
+          true,
+          'hinome-peek.webp loaded',
+        );
+        const peekBefore = await page.evaluate(() => {
+          const ir = document.getElementById('hinome-peek-img').getBoundingClientRect();
+          const cr = document.getElementById('catalog').getBoundingClientRect();
+          return {
+            visibleLeft: cr.x - ir.x,
+            hoverX: cr.x - Math.max(16, Math.round((cr.x - ir.x) * 0.45)),
+            hoverY: ir.y + Math.round(ir.height * 0.42),
+          };
+        });
+        await page.mouse.move(peekBefore.hoverX, peekBefore.hoverY);
+        await page.waitForTimeout(450);
+        const peekAfter = await page.evaluate(() => {
+          const img = document.getElementById('hinome-peek-img');
+          const ir = img.getBoundingClientRect();
+          const cr = document.getElementById('catalog').getBoundingClientRect();
+          return {
+            hovered: img.matches(':hover'),
+            visibleLeft: cr.x - ir.x,
+          };
+        });
+        assert.equal(peekAfter.hovered, true, 'peek image stays hovered');
+        assert(
+          peekAfter.visibleLeft > peekBefore.visibleLeft + 20,
+          `hover should reveal more (${peekBefore.visibleLeft} -> ${peekAfter.visibleLeft})`,
+        );
+        await page.mouse.move(10, 10);
+      } else {
+        assert.equal(
+          await peekContainer.evaluate((el) => getComputedStyle(el).display),
+          'none',
+          `${name}: peek hidden on narrow viewport`,
+        );
+      }
       const recommendation = page.getByRole('dialog', { name: '提交推荐' });
       const endpoint = 'https://hinome-tech-recommendations.gaoguobin12.workers.dev';
       await page.route(endpoint + '/**', async (route) => {
