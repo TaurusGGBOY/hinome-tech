@@ -209,10 +209,82 @@ async function main() {
         );
         await page.mouse.move(10, 10);
       } else {
+        await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
+        await page.mouse.move(10, 10);
+        await page.waitForTimeout(450);
+        assert.equal(await peekImg.isVisible(), true, `${name}: peek image visible`);
         assert.equal(
-          await peekContainer.evaluate((el) => getComputedStyle(el).display),
-          'none',
-          `${name}: peek hidden on narrow viewport`,
+          await peekImg.evaluate((el) => el.complete && el.naturalWidth > 0),
+          true,
+          `${name}: hinome-peek.webp loaded`,
+        );
+        const peekBefore = await page.evaluate(() => {
+          const cr = document.getElementById('hinome-peek').getBoundingClientRect();
+          const ir = document.getElementById('hinome-peek-img').getBoundingClientRect();
+          const sr = document.querySelector('.search').getBoundingClientRect();
+          const visibleWidth = window.innerWidth - ir.x;
+          return {
+            containerRightDiff: Math.abs(cr.right - window.innerWidth),
+            containerTop: cr.top,
+            containerBottom: cr.bottom,
+            searchTop: sr.top,
+            scrollWidth: document.documentElement.scrollWidth,
+            innerWidth: window.innerWidth,
+            visibleWidth,
+            clickX: window.innerWidth - Math.max(14, Math.round(visibleWidth * 0.35)),
+            clickY: Math.min(cr.bottom - 12, ir.y + Math.round(ir.height * 0.42)),
+          };
+        });
+        assert(
+          peekBefore.containerRightDiff <= 1 && peekBefore.containerTop <= 4,
+          `${name}: peek anchored at top-right (${JSON.stringify(peekBefore)})`,
+        );
+        assert(
+          peekBefore.containerBottom <= peekBefore.searchTop + 2,
+          `${name}: peek stays above search (${peekBefore.containerBottom} vs ${peekBefore.searchTop})`,
+        );
+        assert(
+          peekBefore.visibleWidth >= 35,
+          `${name}: default top-right peek visible (${peekBefore.visibleWidth})`,
+        );
+        assert(
+          peekBefore.scrollWidth <= peekBefore.innerWidth,
+          `${name}: no horizontal overflow (${peekBefore.scrollWidth} > ${peekBefore.innerWidth})`,
+        );
+        await page.mouse.click(peekBefore.clickX, peekBefore.clickY);
+        await page.waitForTimeout(450);
+        const peekAfter = await page.evaluate(() => {
+          const img = document.getElementById('hinome-peek-img');
+          const ir = img.getBoundingClientRect();
+          return {
+            peeking: img.classList.contains('is-peeking'),
+            visibleWidth: window.innerWidth - ir.x,
+            scrollWidth: document.documentElement.scrollWidth,
+            innerWidth: window.innerWidth,
+          };
+        });
+        assert.equal(peekAfter.peeking, true, `${name}: click activates peeking`);
+        assert(
+          peekAfter.visibleWidth > peekBefore.visibleWidth + 12,
+          `${name}: click should reveal more (${peekBefore.visibleWidth} -> ${peekAfter.visibleWidth})`,
+        );
+        assert(
+          peekAfter.scrollWidth <= peekAfter.innerWidth,
+          `${name}: no horizontal overflow when peeking`,
+        );
+        await page.mouse.click(5, 5);
+        await page.waitForTimeout(450);
+        const peekClosed = await page.evaluate(() => {
+          const img = document.getElementById('hinome-peek-img');
+          return {
+            peeking: img.classList.contains('is-peeking'),
+            visibleWidth: window.innerWidth - img.getBoundingClientRect().x,
+          };
+        });
+        assert.equal(peekClosed.peeking, false, `${name}: outside click retracts peek`);
+        assert(
+          peekClosed.visibleWidth <= peekBefore.visibleWidth + 8,
+          `${name}: peek retracted (${peekClosed.visibleWidth} vs ${peekBefore.visibleWidth})`,
         );
       }
       const recommendation = page.getByRole('dialog', { name: '提交推荐' });

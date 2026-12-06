@@ -20,6 +20,7 @@ html {
   scrollbar-gutter: stable;
 }
 body {
+  position: relative;
   margin: 0;
   min-height: 100vh;
   isolation: isolate;
@@ -579,7 +580,7 @@ footer {
 #updates-status:empty { display: none; }
 #updates-list { margin-top: .65rem; padding-inline-end: .35rem; overflow-y: auto; }
 
-/* --- 大小姐躲在左侧面板后歪头偷看效果 --- */
+/* --- 大小姐躲在面板/页面边缘歪头偷看效果 --- */
 .catalog-stage {
   position: relative;
 }
@@ -599,6 +600,15 @@ footer {
   user-select: none;
 }
 .hinome-peek-img {
+  --peek-x: 150px;
+  --peek-x-mid: 145px;
+  --peek-rot: -11deg;
+  --peek-rot-mid: -12deg;
+  --peek-scale: 0.75;
+  --peek-scale-mid: 0.76;
+  --peek-active-x: 112px;
+  --peek-active-rot: -15deg;
+  --peek-active-scale: 0.96;
   position: absolute;
   right: 0;
   top: 26px;
@@ -608,33 +618,108 @@ footer {
   height: auto;
   pointer-events: auto;
   cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
   transform-origin: 54% 86%;
-  transform: translateX(150px) rotate(-11deg) scale(0.75);
+  transform: translateX(var(--peek-x)) rotate(var(--peek-rot)) scale(var(--peek-scale));
   filter: brightness(0.93) contrast(1.03) saturate(0.97)
     drop-shadow(0 8px 16px rgba(7, 15, 28, 0.52));
   transition: transform 0.38s cubic-bezier(0.22, 1, 0.36, 1), filter 0.3s ease;
   animation: hinome-peek-idle 6.4s ease-in-out infinite;
   will-change: transform;
 }
-.hinome-peek-img:hover {
+.hinome-peek-img.is-peeking {
   animation: none;
-  transform: translateX(112px) rotate(-15deg) scale(0.96);
+  transform: translateX(var(--peek-active-x)) rotate(var(--peek-active-rot)) scale(var(--peek-active-scale));
   filter: brightness(0.97) contrast(1.03) saturate(0.99)
     drop-shadow(0 10px 22px rgba(7, 15, 28, 0.62));
+}
+@media (hover: hover) {
+  .hinome-peek-img:hover {
+    animation: none;
+    transform: translateX(var(--peek-active-x)) rotate(var(--peek-active-rot)) scale(var(--peek-active-scale));
+    filter: brightness(0.97) contrast(1.03) saturate(0.99)
+      drop-shadow(0 10px 22px rgba(7, 15, 28, 0.62));
+  }
 }
 
 @keyframes hinome-peek-idle {
   0%, 100% {
-    transform: translateX(150px) rotate(-11deg) scale(0.75);
+    transform: translateX(var(--peek-x)) rotate(var(--peek-rot)) scale(var(--peek-scale));
   }
   50% {
-    transform: translateX(145px) rotate(-12deg) scale(0.76);
+    transform: translateX(var(--peek-x-mid)) rotate(var(--peek-rot-mid)) scale(var(--peek-scale-mid));
   }
 }
 
 @media (max-width: 1239px) {
+  .page,
+  .catalog-stage {
+    position: static;
+  }
   .hinome-peek {
-    display: none;
+    display: block;
+    top: 0;
+    right: 0;
+    left: auto;
+    z-index: 2;
+    width: 210px;
+    height: 154px;
+    -webkit-mask-image: linear-gradient(to bottom, #000 72%, transparent 100%);
+    mask-image: linear-gradient(to bottom, #000 72%, transparent 100%);
+  }
+  .hinome-peek-img {
+    top: 6px;
+    right: 0;
+    width: 172px;
+    --peek-x: 98px;
+    --peek-x-mid: 94px;
+    --peek-rot: -11deg;
+    --peek-rot-mid: -12deg;
+    --peek-scale: 0.78;
+    --peek-scale-mid: 0.79;
+    --peek-active-x: 70px;
+    --peek-active-rot: -15deg;
+    --peek-active-scale: 0.94;
+  }
+}
+
+@media (max-width: 560px) {
+  .hinome-peek {
+    width: 148px;
+    height: 142px;
+  }
+  .hinome-peek-img {
+    top: 6px;
+    width: 152px;
+    --peek-x: 90px;
+    --peek-x-mid: 87px;
+    --peek-rot: -12deg;
+    --peek-rot-mid: -13deg;
+    --peek-scale: 0.76;
+    --peek-scale-mid: 0.77;
+    --peek-active-x: 72px;
+    --peek-active-rot: -15deg;
+    --peek-active-scale: 0.85;
+  }
+}
+
+@media (max-width: 360px) {
+  .hinome-peek {
+    width: 124px;
+    height: 138px;
+  }
+  .hinome-peek-img {
+    top: 6px;
+    width: 132px;
+    --peek-x: 80px;
+    --peek-x-mid: 77px;
+    --peek-rot: -12deg;
+    --peek-rot-mid: -13deg;
+    --peek-scale: 0.74;
+    --peek-scale-mid: 0.75;
+    --peek-active-x: 66px;
+    --peek-active-rot: -15deg;
+    --peek-active-scale: 0.82;
   }
 }
 

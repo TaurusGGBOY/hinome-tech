@@ -84,4 +84,15 @@
 
   const linkedDialog = document.getElementById(location.hash.slice(1));
   if (linkedDialog instanceof HTMLDialogElement) linkedDialog.showModal();
+
+  const peekImg = document.getElementById('hinome-peek-img');
+  if (peekImg) {
+    peekImg.addEventListener('click', (event) => {
+      event.stopPropagation();
+      peekImg.classList.toggle('is-peeking');
+    });
+    document.addEventListener('click', () => {
+      peekImg.classList.remove('is-peeking');
+    });
+  }
 })();
