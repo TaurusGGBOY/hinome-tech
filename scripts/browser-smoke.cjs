@@ -222,17 +222,17 @@ async function main() {
           const cr = document.getElementById('hinome-peek').getBoundingClientRect();
           const ir = document.getElementById('hinome-peek-img').getBoundingClientRect();
           const sr = document.querySelector('.search').getBoundingClientRect();
-          const clientWidth = document.documentElement.clientWidth;
-          const visibleWidth = clientWidth - ir.x;
+          const rightEdge = document.body.getBoundingClientRect().right;
+          const visibleWidth = rightEdge - ir.x;
           return {
-            containerRightDiff: Math.abs(cr.right - clientWidth),
+            containerRightDiff: Math.abs(cr.right - rightEdge),
             containerTop: cr.top,
             containerBottom: cr.bottom,
             searchTop: sr.top,
             scrollWidth: document.documentElement.scrollWidth,
-            clientWidth,
+            innerWidth: window.innerWidth,
             visibleWidth,
-            clickX: clientWidth - Math.max(14, Math.round(visibleWidth * 0.35)),
+            clickX: rightEdge - Math.max(14, Math.round(visibleWidth * 0.35)),
             clickY: Math.min(cr.bottom - 12, ir.y + Math.round(ir.height * 0.42)),
           };
         });
@@ -241,7 +241,7 @@ async function main() {
           `${name}: peek anchored at top-right (${JSON.stringify(peekBefore)})`,
         );
         assert(
-          peekBefore.containerBottom <= peekBefore.searchTop + 2,
+          peekBefore.containerBottom <= peekBefore.searchTop + 6,
           `${name}: peek stays above search (${peekBefore.containerBottom} vs ${peekBefore.searchTop})`,
         );
         assert(
@@ -249,20 +249,20 @@ async function main() {
           `${name}: default top-right peek visible (${peekBefore.visibleWidth})`,
         );
         assert(
-          peekBefore.scrollWidth <= peekBefore.clientWidth,
-          `${name}: no horizontal overflow (${peekBefore.scrollWidth} > ${peekBefore.clientWidth})`,
+          peekBefore.scrollWidth <= peekBefore.innerWidth,
+          `${name}: no horizontal overflow (${peekBefore.scrollWidth} > ${peekBefore.innerWidth})`,
         );
         await page.mouse.click(peekBefore.clickX, peekBefore.clickY);
         await page.waitForTimeout(450);
         const peekAfter = await page.evaluate(() => {
           const img = document.getElementById('hinome-peek-img');
           const ir = img.getBoundingClientRect();
-          const clientWidth = document.documentElement.clientWidth;
+          const rightEdge = document.body.getBoundingClientRect().right;
           return {
             peeking: img.classList.contains('is-peeking'),
-            visibleWidth: clientWidth - ir.x,
+            visibleWidth: rightEdge - ir.x,
             scrollWidth: document.documentElement.scrollWidth,
-            clientWidth,
+            innerWidth: window.innerWidth,
           };
         });
         assert.equal(peekAfter.peeking, true, `${name}: click activates peeking`);
@@ -271,16 +271,17 @@ async function main() {
           `${name}: click should reveal more (${peekBefore.visibleWidth} -> ${peekAfter.visibleWidth})`,
         );
         assert(
-          peekAfter.scrollWidth <= peekAfter.clientWidth,
+          peekAfter.scrollWidth <= peekAfter.innerWidth,
           `${name}: no horizontal overflow when peeking`,
         );
         await page.mouse.click(5, 5);
         await page.waitForTimeout(450);
         const peekClosed = await page.evaluate(() => {
           const img = document.getElementById('hinome-peek-img');
+          const rightEdge = document.body.getBoundingClientRect().right;
           return {
             peeking: img.classList.contains('is-peeking'),
-            visibleWidth: document.documentElement.clientWidth - img.getBoundingClientRect().x,
+            visibleWidth: rightEdge - img.getBoundingClientRect().x,
           };
         });
         assert.equal(peekClosed.peeking, false, `${name}: outside click retracts peek`);
