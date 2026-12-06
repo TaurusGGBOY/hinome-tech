@@ -152,6 +152,36 @@ async function main() {
       assert.equal(await page.locator('#hinome-eye').count(), 0);
       const header = page.locator('header');
       assert.doesNotMatch(await header.innerText(), /在这里查找|关于本站|联系作者/);
+      const liveLink = header.getByRole('link', { name: '火羽直播间（在新标签页打开）', exact: true });
+      assert.equal(await liveLink.isVisible(), true, `${name}: live link visible`);
+      assert.equal(await liveLink.getAttribute('href'), 'https://live.bilibili.com/22748536');
+      assert.equal(await liveLink.getAttribute('target'), '_blank');
+      assert((await liveLink.getAttribute('rel')).includes('noopener'));
+      const liveGeometry = await page.evaluate(() => {
+        const lr = document.querySelector('.live-link').getBoundingClientRect();
+        const br = document.querySelector('.brand').getBoundingClientRect();
+        const sr = document.querySelector('.search').getBoundingClientRect();
+        return {
+          liveLeft: lr.left,
+          liveRight: lr.right,
+          brandLeft: br.left,
+          liveBottom: lr.bottom,
+          searchTop: sr.top,
+          midYDiff: Math.abs((lr.top + lr.height / 2) - (br.top + br.height / 2)),
+        };
+      });
+      assert(
+        liveGeometry.liveLeft >= 0 && liveGeometry.liveRight <= liveGeometry.brandLeft + 1,
+        `${name}: live link sits left of title (${JSON.stringify(liveGeometry)})`,
+      );
+      assert(
+        liveGeometry.midYDiff <= 14,
+        `${name}: live link aligned with title row (${liveGeometry.midYDiff})`,
+      );
+      assert(
+        liveGeometry.liveBottom <= liveGeometry.searchTop,
+        `${name}: live link stays above search (${liveGeometry.liveBottom} vs ${liveGeometry.searchTop})`,
+      );
       const footer = page.locator('footer');
       assert.match(await footer.locator('.site-summary').innerText(), /直播回放.*实用工具.*粉丝作品/);
       assert.equal(
