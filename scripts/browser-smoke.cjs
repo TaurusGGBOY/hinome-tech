@@ -152,76 +152,58 @@ async function main() {
       assert.equal(await page.locator('#hinome-eye').count(), 0);
       const header = page.locator('header');
       assert.doesNotMatch(await header.innerText(), /在这里查找|关于本站|联系作者/);
-      const liveLink = header.getByRole('link', { name: '火羽直播间（在新标签页打开）', exact: true });
-      assert.equal(await liveLink.isVisible(), true, `${name}: live link visible`);
+      const topNav = page.locator('nav.top-nav');
+      const liveLink = topNav.getByRole('link', { name: '火羽直播间（在新标签页打开）', exact: true });
+      const spaceLink = topNav.getByRole('link', { name: 'B站主页（在新标签页打开）', exact: true });
+      const updatesBtn = topNav.getByRole('button', { name: '更新记录', exact: true });
+      const aboutBtn = topNav.getByRole('button', { name: '关于本站', exact: true });
+      const recommendBtn = topNav.getByRole('button', { name: '提交推荐', exact: true });
+      for (const [label, el] of [
+        ['liveLink', liveLink],
+        ['spaceLink', spaceLink],
+        ['updatesBtn', updatesBtn],
+        ['aboutBtn', aboutBtn],
+        ['recommendBtn', recommendBtn],
+      ]) {
+        assert.equal(await el.isVisible(), true, `${name}: ${label} visible`);
+      }
       assert.equal(await liveLink.getAttribute('href'), 'https://live.bilibili.com/22748536');
-      assert.equal(await liveLink.getAttribute('target'), '_blank');
-      assert((await liveLink.getAttribute('rel')).includes('noopener'));
-      const liveGeometry = await page.evaluate(() => {
-        const lr = document.querySelector('.live-link').getBoundingClientRect();
-        const br = document.querySelector('.brand').getBoundingClientRect();
-        const sr = document.querySelector('.search').getBoundingClientRect();
-        return {
-          liveLeft: lr.left,
-          liveRight: lr.right,
-          brandLeft: br.left,
-          liveBottom: lr.bottom,
-          searchTop: sr.top,
-          midYDiff: Math.abs((lr.top + lr.height / 2) - (br.top + br.height / 2)),
-        };
-      });
-      assert(
-        liveGeometry.liveLeft >= 0 && liveGeometry.liveRight <= liveGeometry.brandLeft + 1,
-        `${name}: live link sits left of title (${JSON.stringify(liveGeometry)})`,
-      );
-      assert(
-        liveGeometry.midYDiff <= 14,
-        `${name}: live link aligned with title row (${liveGeometry.midYDiff})`,
-      );
-      assert(
-        liveGeometry.liveBottom <= liveGeometry.searchTop,
-        `${name}: live link stays above search (${liveGeometry.liveBottom} vs ${liveGeometry.searchTop})`,
-      );
-      const recommendBtn = header.getByRole('button', { name: '提交推荐', exact: true });
-      assert.equal(await recommendBtn.isVisible(), true, `${name}: recommend button visible`);
+      assert.equal(await spaceLink.getAttribute('href'), 'https://space.bilibili.com/2094031249');
+      for (const linkEl of [liveLink, spaceLink]) {
+        assert.equal(await linkEl.getAttribute('target'), '_blank');
+        assert((await linkEl.getAttribute('rel')).includes('noopener'));
+      }
+      assert.equal(await updatesBtn.getAttribute('data-dialog'), 'updates');
+      assert.equal(await aboutBtn.getAttribute('data-dialog'), 'about-site');
       assert.equal(await recommendBtn.getAttribute('data-dialog'), 'recommend');
-      assert.equal(await recommendBtn.getAttribute('aria-controls'), 'recommend');
-      const recGeometry = await page.evaluate(() => {
-        const lr = document.querySelector('.live-link').getBoundingClientRect();
-        const rr = document.querySelector('.recommend-trigger').getBoundingClientRect();
+      const navGeometry = await page.evaluate(() => {
+        const btns = Array.from(document.querySelectorAll('nav.top-nav .nav-btn')).map((el) => el.getBoundingClientRect());
         const br = document.querySelector('.brand').getBoundingClientRect();
-        const sr = document.querySelector('.search').getBoundingClientRect();
         const rightEdge = document.body.getBoundingClientRect().right;
         return {
-          recLeft: rr.left,
-          recRight: rr.right,
-          brandRight: br.right,
+          minLeft: Math.min(...btns.map((r) => r.left)),
+          maxRight: Math.max(...btns.map((r) => r.right)),
+          maxBottom: Math.max(...btns.map((r) => r.bottom)),
+          brandTop: br.top,
           rightEdge,
-          recBottom: rr.bottom,
-          searchTop: sr.top,
-          midDiff: Math.abs((rr.top + rr.height / 2) - (lr.top + lr.height / 2)),
         };
       });
       assert(
-        recGeometry.recLeft >= recGeometry.brandRight - 1 && recGeometry.recRight <= recGeometry.rightEdge + 1,
-        `${name}: recommend button sits right of title (${JSON.stringify(recGeometry)})`,
+        navGeometry.minLeft >= 0 && navGeometry.maxRight <= navGeometry.rightEdge + 1,
+        `${name}: top-nav stays within viewport (${JSON.stringify(navGeometry)})`,
       );
       assert(
-        recGeometry.midDiff <= 2,
-        `${name}: recommend button aligned symmetrically with live link (${recGeometry.midDiff})`,
-      );
-      assert(
-        recGeometry.recBottom <= recGeometry.searchTop,
-        `${name}: recommend button stays above search (${recGeometry.recBottom} vs ${recGeometry.searchTop})`,
+        navGeometry.maxBottom <= navGeometry.brandTop + 1,
+        `${name}: top-nav stays above brand (${navGeometry.maxBottom} vs ${navGeometry.brandTop})`,
       );
       const footer = page.locator('footer');
-      assert.equal(await footer.getByRole('button', { name: '提交推荐' }).count(), 0);
+      assert.equal(await footer.getByRole('button', { name: /关于本站|更新记录|提交推荐/ }).count(), 0);
       assert.match(await footer.locator('.site-summary').innerText(), /直播回放.*实用工具.*粉丝作品/);
       assert.equal(
         await footer.getByRole('link', { name: /联系作者.*游戏memory/ }).getAttribute('href'),
         'https://space.bilibili.com/1302404',
       );
-      await footer.getByRole('button', { name: '关于本站' }).click();
+      await aboutBtn.click();
       const siteDialog = page.getByRole('dialog', { name: '关于本站' });
       assert(await siteDialog.getByRole('link', { name: 'GitHub 反馈' }).isVisible());
       assert(await siteDialog.getByRole('link', { name: '时风瞬K' }).isVisible());
@@ -285,7 +267,7 @@ async function main() {
           const cr = document.getElementById('hinome-peek').getBoundingClientRect();
           const ir = document.getElementById('hinome-peek-img').getBoundingClientRect();
           const sr = document.querySelector('.search').getBoundingClientRect();
-          const rr = document.querySelector('.recommend-trigger').getBoundingClientRect();
+          const navBtns = Array.from(document.querySelectorAll('nav.top-nav .nav-btn')).map((el) => el.getBoundingClientRect());
           const rightEdge = document.body.getBoundingClientRect().right;
           const visibleWidth = rightEdge - ir.x;
           return {
@@ -293,7 +275,8 @@ async function main() {
             containerTop: cr.top,
             containerBottom: cr.bottom,
             searchTop: sr.top,
-            recommendTop: rr.top,
+            navMaxRight: Math.max(...navBtns.map((r) => r.right)),
+            peekImgLeft: ir.left,
             scrollWidth: document.documentElement.scrollWidth,
             innerWidth: window.innerWidth,
             visibleWidth,
@@ -309,12 +292,10 @@ async function main() {
           peekBefore.containerBottom <= peekBefore.searchTop + 6,
           `${name}: peek stays above search (${peekBefore.containerBottom} vs ${peekBefore.searchTop})`,
         );
-        if (viewport.width <= 980) {
-          assert(
-            peekBefore.containerBottom <= peekBefore.recommendTop + 2,
-            `${name}: peek stays above recommend button (${peekBefore.containerBottom} vs ${peekBefore.recommendTop})`,
-          );
-        }
+        assert(
+          peekBefore.navMaxRight <= peekBefore.peekImgLeft + 1,
+          `${name}: top-nav clears peek image (${peekBefore.navMaxRight} vs ${peekBefore.peekImgLeft})`,
+        );
         assert(
           peekBefore.visibleWidth >= 35,
           `${name}: default top-right peek visible (${peekBefore.visibleWidth})`,
@@ -382,9 +363,9 @@ async function main() {
           json: data,
         });
       });
-      const entry = header.getByRole('button', { name: '提交推荐', exact: true });
-      const footerRows = await footer.locator('.footer-core').evaluate((line) =>
-        Array.from(line.querySelectorAll('a,button'), (item) => {
+      const entry = topNav.getByRole('button', { name: '提交推荐', exact: true });
+      const footerRows = await footer.locator('.footer-links').evaluate((line) =>
+        Array.from(line.querySelectorAll('a,span'), (item) => {
           const { top, height } = item.getBoundingClientRect();
           return top + height / 2;
         }));
@@ -406,14 +387,14 @@ async function main() {
       await notice.waitFor();
       assert.equal(await recommendation.count(), 0);
       assert.equal(page.url(), homeUrl);
-      await page.waitForFunction(() => document.activeElement?.matches('header [data-dialog="recommend"]'));
+      await page.waitForFunction(() => document.activeElement?.matches('nav.top-nav [data-dialog="recommend"]'));
       await entry.click();
       assert.equal(await recommendation.getByLabel('资源名称').inputValue(), '');
       assert.equal(await recommendation.locator('input[name=tags]:checked').count(), 0);
       assert.equal(await notice.count(), 0);
       await recommendation.getByRole('button', { name: '关闭提交推荐' }).click();
       assert(await entry.evaluate((el) => el === document.activeElement));
-      const updateEntry = footer.getByRole('button', { name: '更新记录', exact: true });
+      const updateEntry = topNav.getByRole('button', { name: '更新记录', exact: true });
       assert.equal(await footer.locator('#site-version').innerText(), releases[0].version);
       await updateEntry.click();
       await updatePanel.getByText(releases[0].title, { exact: true }).first().waitFor();
