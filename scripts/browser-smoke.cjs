@@ -182,7 +182,40 @@ async function main() {
         liveGeometry.liveBottom <= liveGeometry.searchTop,
         `${name}: live link stays above search (${liveGeometry.liveBottom} vs ${liveGeometry.searchTop})`,
       );
+      const recommendBtn = header.getByRole('button', { name: '提交推荐', exact: true });
+      assert.equal(await recommendBtn.isVisible(), true, `${name}: recommend button visible`);
+      assert.equal(await recommendBtn.getAttribute('data-dialog'), 'recommend');
+      assert.equal(await recommendBtn.getAttribute('aria-controls'), 'recommend');
+      const recGeometry = await page.evaluate(() => {
+        const lr = document.querySelector('.live-link').getBoundingClientRect();
+        const rr = document.querySelector('.recommend-trigger').getBoundingClientRect();
+        const br = document.querySelector('.brand').getBoundingClientRect();
+        const sr = document.querySelector('.search').getBoundingClientRect();
+        const rightEdge = document.body.getBoundingClientRect().right;
+        return {
+          recLeft: rr.left,
+          recRight: rr.right,
+          brandRight: br.right,
+          rightEdge,
+          recBottom: rr.bottom,
+          searchTop: sr.top,
+          midDiff: Math.abs((rr.top + rr.height / 2) - (lr.top + lr.height / 2)),
+        };
+      });
+      assert(
+        recGeometry.recLeft >= recGeometry.brandRight - 1 && recGeometry.recRight <= recGeometry.rightEdge + 1,
+        `${name}: recommend button sits right of title (${JSON.stringify(recGeometry)})`,
+      );
+      assert(
+        recGeometry.midDiff <= 2,
+        `${name}: recommend button aligned symmetrically with live link (${recGeometry.midDiff})`,
+      );
+      assert(
+        recGeometry.recBottom <= recGeometry.searchTop,
+        `${name}: recommend button stays above search (${recGeometry.recBottom} vs ${recGeometry.searchTop})`,
+      );
       const footer = page.locator('footer');
+      assert.equal(await footer.getByRole('button', { name: '提交推荐' }).count(), 0);
       assert.match(await footer.locator('.site-summary').innerText(), /直播回放.*实用工具.*粉丝作品/);
       assert.equal(
         await footer.getByRole('link', { name: /联系作者.*游戏memory/ }).getAttribute('href'),
@@ -252,6 +285,7 @@ async function main() {
           const cr = document.getElementById('hinome-peek').getBoundingClientRect();
           const ir = document.getElementById('hinome-peek-img').getBoundingClientRect();
           const sr = document.querySelector('.search').getBoundingClientRect();
+          const rr = document.querySelector('.recommend-trigger').getBoundingClientRect();
           const rightEdge = document.body.getBoundingClientRect().right;
           const visibleWidth = rightEdge - ir.x;
           return {
@@ -259,11 +293,12 @@ async function main() {
             containerTop: cr.top,
             containerBottom: cr.bottom,
             searchTop: sr.top,
+            recommendTop: rr.top,
             scrollWidth: document.documentElement.scrollWidth,
             innerWidth: window.innerWidth,
             visibleWidth,
             clickX: rightEdge - Math.max(14, Math.round(visibleWidth * 0.35)),
-            clickY: Math.min(cr.bottom - 12, ir.y + Math.round(ir.height * 0.42)),
+            clickY: Math.max(8, Math.min(cr.bottom - 12, ir.y + Math.round(ir.height * 0.42))),
           };
         });
         assert(
@@ -274,6 +309,12 @@ async function main() {
           peekBefore.containerBottom <= peekBefore.searchTop + 6,
           `${name}: peek stays above search (${peekBefore.containerBottom} vs ${peekBefore.searchTop})`,
         );
+        if (viewport.width <= 980) {
+          assert(
+            peekBefore.containerBottom <= peekBefore.recommendTop + 2,
+            `${name}: peek stays above recommend button (${peekBefore.containerBottom} vs ${peekBefore.recommendTop})`,
+          );
+        }
         assert(
           peekBefore.visibleWidth >= 35,
           `${name}: default top-right peek visible (${peekBefore.visibleWidth})`,
@@ -341,7 +382,7 @@ async function main() {
           json: data,
         });
       });
-      const entry = footer.getByRole('button', { name: '提交推荐' });
+      const entry = header.getByRole('button', { name: '提交推荐', exact: true });
       const footerRows = await footer.locator('.footer-core').evaluate((line) =>
         Array.from(line.querySelectorAll('a,button'), (item) => {
           const { top, height } = item.getBoundingClientRect();
@@ -365,7 +406,7 @@ async function main() {
       await notice.waitFor();
       assert.equal(await recommendation.count(), 0);
       assert.equal(page.url(), homeUrl);
-      await page.waitForFunction(() => document.activeElement?.matches('footer [data-dialog="recommend"]'));
+      await page.waitForFunction(() => document.activeElement?.matches('header [data-dialog="recommend"]'));
       await entry.click();
       assert.equal(await recommendation.getByLabel('资源名称').inputValue(), '');
       assert.equal(await recommendation.locator('input[name=tags]:checked').count(), 0);
