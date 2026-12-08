@@ -115,6 +115,15 @@ async function feishu(env, endpoint, body) {
   return response.json();
 }
 
+export async function refreshReviewCard(env, messageId, card) {
+  try {
+    await feishu(env, '/card-update', { messageId, card });
+  } catch {
+    // A repeated click resolves from D1 and can refresh the same message again.
+    console.warn('Feishu review card refresh failed');
+  }
+}
+
 const editorialInstruction = `你在为火市・技术科编辑一条已经人工批准的资源目录。
 只返回 JSON，键限 title、section、description、tags。标题最多 100 字。
 section 只能是实用工具、百科资料、影像档案、亲历回顾、二创作品之一。

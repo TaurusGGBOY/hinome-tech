@@ -107,7 +107,9 @@ export function reviewCard(row) {
     { tag: 'div', text: plain(row.url) },
   ];
   if (row.tags?.length) elements.push({ tag: 'div', text: plain('建议标签：' + row.tags.join('、')) });
-  if (row.decision) {
+  if (row.published) {
+    elements.push({ tag: 'div', text: plain('已发布到火市・技术科') });
+  } else if (row.decision) {
     elements.push({ tag: 'div', text: plain(row.decision === 'approved' ? '已同意' : '已拒绝') });
   } else if (row.view === 'opinion' || row.view === 'reject') {
     const approve = row.view === 'opinion';
@@ -171,9 +173,11 @@ export async function handleCardAction(action, dispatch) {
   const reply = {};
   if (result.card) reply.card = { type: 'raw', data: reviewCard(result.card) };
   const messages = {
+    opened: ['info', '正在更新审批卡片。'],
     approved: ['success', '已同意'],
     rejected: ['success', '已拒绝'],
-    stale: ['info', '已刷新审批状态，请按卡片当前内容操作。'],
+    published: ['success', '已发布到火市・技术科'],
+    stale: ['info', '正在刷新审批状态，请按更新后的卡片操作。'],
     expired: ['warning', '这张审批卡已过期。'],
     missing: ['warning', '未找到当前审批卡。'],
     invalid_opinion: ['warning', '请填写有效意见，最多 1000 字。'],

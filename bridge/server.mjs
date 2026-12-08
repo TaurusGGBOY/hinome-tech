@@ -1,6 +1,6 @@
 import http from 'node:http';
 import { timingSafeEqual } from 'node:crypto';
-import { cardCallback, handleCardAction, sendProgressMessage, sendReviewCard } from './feishu-cards.mjs';
+import { cardCallback, handleCardAction, reviewCard, sendProgressMessage, sendReviewCard } from './feishu-cards.mjs';
 import { bilibiliSource } from './bilibili.mjs';
 
 const {
@@ -40,10 +40,10 @@ async function tenantToken() {
   return token;
 }
 
-async function feishuApi(path, body) {
+async function feishuApi(path, body, method = body ? 'POST' : 'GET') {
   const authorization = 'Bearer ' + await tenantToken();
   const response = await fetch(base + path, {
-    method: body ? 'POST' : 'GET',
+    method,
     headers: { Authorization: authorization, 'Content-Type': 'application/json' },
     body: body && JSON.stringify(body),
     redirect: 'error',
@@ -162,7 +162,7 @@ async function dispatchCardAction(action) {
   const response = await fetch(new URL('/internal/card-action', CARD_WORKER_URL), {
     method: 'POST',
     headers: { Authorization: 'Bearer ' + CARD_WORKER_TOKEN, 'Content-Type': 'application/json' },
-    body: JSON.stringify(action),
+    body: JSON.stringify({ ...action, refreshCard: true }),
     redirect: 'error',
     signal: AbortSignal.timeout(2000),
   });
@@ -211,6 +211,14 @@ export const server = http.createServer(async (request, response) => {
         return reply(response, 503, { error: 'Card delivery unavailable' });
       }
       return reply(response, 200, await sendReviewCard(feishuApi, FEISHU_OWNER_OPEN_ID, await bodyFrom(request)));
+    }
+    if (request.method === 'POST' && request.url === '/card-update') {
+      const { messageId, card } = await bodyFrom(request);
+      if (typeof messageId !== 'string' || !/^om_[A-Za-z0-9_-]{4,120}$/.test(messageId) || !card) {
+        return reply(response, 400, { error: 'Invalid card update' });
+      }
+      await feishuApi('/im/v1/messages/' + messageId, { content: JSON.stringify(reviewCard(card)) }, 'PATCH');
+      return reply(response, 200, { updated: true });
     }
     if (request.method === 'POST' && request.url === '/progress') {
       if (!FEISHU_PROGRESS_CHAT_ID) {

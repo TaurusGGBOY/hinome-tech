@@ -1,5 +1,5 @@
 import { editedFields, linkKey, receiptPattern, submission } from './fields.mjs';
-import { checkPublication, claimPublication, runJobs } from './jobs.mjs';
+import { checkPublication, claimPublication, refreshReviewCard, runJobs } from './jobs.mjs';
 import { applyCardAction } from './card-review.mjs';
 import { digest, equal, query } from './security.mjs';
 
@@ -130,13 +130,19 @@ async function publishedUpdates(db, request) {
   }];
 }
 
-async function handle(request, env) {
+async function handle(request, env, ctx) {
   const path = new URL(request.url).pathname;
   if (path === '/internal/card-action' && request.method === 'POST') {
     if (!equal(request.headers.get('Authorization'), env.FEISHU_BRIDGE_TOKEN && 'Bearer ' + env.FEISHU_BRIDGE_TOKEN)) {
       return error(401, 'Unauthorized');
     }
-    return [200, await applyCardAction(env.DB, await readJson(request))];
+    const action = await readJson(request);
+    const result = await applyCardAction(env.DB, action);
+    if (!action.refreshCard || !result.card) return [200, result];
+    // Acknowledge before Feishu's callback deadline; update the original
+    // message through the message API on the Worker's remaining lifetime.
+    ctx.waitUntil(refreshReviewCard(env, action.messageId, result.card));
+    return [200, { outcome: result.outcome }];
   }
   if (path.startsWith('/internal/')) return publication(request, env, path);
   if (path === '/config' && request.method === 'GET') {
@@ -164,7 +170,7 @@ async function handle(request, env) {
 }
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const headers = {
       'Cache-Control': 'no-store',
       'X-Content-Type-Options': 'nosniff',
@@ -178,7 +184,7 @@ export default {
     }
     if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers });
     try {
-      const [status, body] = await handle(request, env);
+      const [status, body] = await handle(request, env, ctx);
       return new Response(JSON.stringify(body), { status, headers });
     } catch {
       // External responses and D1 error contexts may contain submitted data.

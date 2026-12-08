@@ -89,7 +89,7 @@ function fixture() {
         ...(options.bridge ? { Authorization: 'Bearer ' + env.FEISHU_BRIDGE_TOKEN } : {}),
       },
       body: body && JSON.stringify(body),
-    }), env);
+    }), env, { waitUntil: options.waitUntil ?? (() => {}) });
     return { status: response.status, body: await response.json() };
   };
   return { sql, env, request };
@@ -506,9 +506,15 @@ test('card-backed submissions issue no native task, and signed actions are uniqu
   t.mock.method(Date, 'now', () => now);
   let cardsSent = 0;
   const deliveries = new Map();
+  const refreshes = [];
   const messageId = (n) => 'om_fixture_' + n;
   t.mock.method(globalThis, 'fetch', async (input, options) => {
     if (new URL(input).host === 'example.org') return new Response(sourceText);
+    if (new URL(input).pathname === '/card-update') {
+      assert.equal(options.headers.Authorization, 'Bearer ' + env.FEISHU_BRIDGE_TOKEN);
+      refreshes.push(JSON.parse(options.body));
+      return Response.json({ updated: true });
+    }
     assert.equal(new URL(input).pathname, '/cards');
     const delivery = JSON.parse(options.body);
     cardsSent++;
@@ -541,7 +547,18 @@ test('card-backed submissions issue no native task, and signed actions are uniqu
   assert.deepEqual(load(first.id), saved);
 
   assert.equal((await action(second, 'submit_opinion', 0, { opinion: '未进入编辑' })).body.outcome, 'stale');
-  assert.equal((await action(second, 'open_opinion', 0)).body.outcome, 'opened');
+  const background = [];
+  const openOpinion = () => action(second, 'open_opinion', 0, { refreshCard: true }, {
+    bridge: true, waitUntil: (task) => background.push(task),
+  });
+  assert.deepEqual((await openOpinion()).body, { outcome: 'opened' });
+  assert.deepEqual((await openOpinion()).body, { outcome: 'stale' });
+  assert.equal(background.length, 2);
+  await Promise.all(background);
+  assert.deepEqual(refreshes.map(({ messageId, card }) => [messageId, card.view, card.rev]),
+    [[second.card_message_id, 'opinion', 1], [second.card_message_id, 'opinion', 1]]);
+  assert.deepEqual(await handleCardAction({}, async () => ({ outcome: 'opened' })),
+    { toast: { type: 'info', content: '正在更新审批卡片。' } });
   assert.equal(load(second.id).state, 'review');
   assert.equal(load(second.id).card_view, 'opinion');
   assert.equal(load(second.id).opinion, null);

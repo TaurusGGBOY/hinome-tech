@@ -15,7 +15,8 @@ const operations = {
 function represent(row, outcome) {
   return { outcome, card: {
     id: row.id, key: row.card_key, rev: row.card_rev, view: row.card_view,
-    decision: row.card_decision, test: Boolean(row.test), title: row.title, url: row.url,
+    decision: row.card_decision, published: row.state === 'published',
+    test: Boolean(row.test), title: row.title, url: row.url,
     section: row.section, description: row.description, tags: existingTags(JSON.parse(row.tags)),
   } };
 }
@@ -35,6 +36,7 @@ export async function applyCardAction(db, action, now = Date.now()) {
   if (!current) return { outcome: 'missing' };
   const oldest = now - cardTTL;
   if (current.card_issued_at <= oldest) return { outcome: 'expired' };
+  if (current.state === 'published') return represent(current, 'published');
   if (current.card_decision) return represent(current, current.card_decision);
 
   const operation = operations[intent];
@@ -67,5 +69,6 @@ export async function applyCardAction(db, action, now = Date.now()) {
   if (saved) return represent(saved, decision ?? 'opened');
 
   const latest = await lookup();
-  return latest ? represent(latest, latest.card_decision ?? 'stale') : { outcome: 'missing' };
+  if (!latest) return { outcome: 'missing' };
+  return represent(latest, latest.state === 'published' ? 'published' : latest.card_decision ?? 'stale');
 }

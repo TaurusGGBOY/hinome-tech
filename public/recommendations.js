@@ -30,13 +30,25 @@ window.HINOME_RECOMMENDATIONS = [
   {
     "id": "d1f91d4e-10fd-4655-85db-6aee94c8acb3",
     "url": "https://www.bilibili.com/video/BV1Fx1KzSEpv",
-    "title": "火羽市长的日常",
+    "title": "火羽市长的日常 03",
     "section": "二创作品",
     "description": "火羽市长与市民互动的日常生活动画短片",
     "tags": [
       "动画短片",
       "市长日常",
       "二创作品"
+    ]
+  },
+  {
+    "id": "90b5c208-8762-4923-bb40-8bfa802cb012",
+    "url": "https://b23.tv/50qaGW3",
+    "title": "火羽市长的日常 01",
+    "section": "二创作品",
+    "description": "海雾中出现奇怪机械，火羽驾驶市长号出动。",
+    "tags": [
+      "视频",
+      "动画短片",
+      "市长日常"
     ]
   }
 ];
