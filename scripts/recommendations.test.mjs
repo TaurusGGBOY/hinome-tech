@@ -25,7 +25,7 @@ const proposed = {
   description: '原始投稿介绍',
   tags: ['直播数据', '弹幕'],
 };
-const modelFields = { title: '站长确认的目录标题', description: '编辑后的目录介绍。', section: '影像档案' };
+const modelFields = { title: '站长确认的目录标题', description: '编辑后确认收录的目录介绍内容。', section: '影像档案' };
 const edit = { ...modelFields, tags: proposed.tags };
 const sourceText = '这份回顾整理了活动的筹备经过、现场流程和三位观众的采访。正文依次介绍了节目单、现场布置和演出结束后的观众交流，并附有活动照片及对应时间。末尾补充了参与者对节目编排的印象。';
 
@@ -323,14 +323,18 @@ test('an unverified source stays in editing without a model call', async (t) => 
   assert.equal(row.last_error, 'retry_edit:source_unavailable');
 });
 
-test('Bilibili video editing receives actual storyboard images for the requested part', async (t) => {
+test('Bilibili video editing receives storyboard images alongside author, description, and tags', async (t) => {
   const env = {
     FEISHU_BRIDGE_URL: 'https://approval.example.org',
     FEISHU_BRIDGE_TOKEN: 'fixture',
     AI: { run: async (model, input) => {
       assert.match(model, /llama-4-scout/);
       const [text, frames] = input.messages[1].content;
-      assert.equal(JSON.parse(text.text).来源标题, '来源分段');
+      const payload = JSON.parse(text.text);
+      assert.equal(payload.来源标题, '来源分段');
+      assert.equal(payload.资源内容.author, '时风瞬K');
+      assert.equal(payload.资源内容.description, 'B站原视频简介内容');
+      assert.deepEqual(payload.资源内容.tags, ['同人', '音乐']);
       assert.match(frames.image_url.url, /^data:image\/jpeg;base64,/);
       assert(!text.text.includes(proposed.description));
       return { response: modelFields };
@@ -344,7 +348,16 @@ test('Bilibili video editing receives actual storyboard images for the requested
       return Response.json(await bilibiliSource(JSON.parse(options.body)));
     }
     if (url.pathname === '/x/web-interface/view') return Response.json({
-      code: 0, data: { pages: [{ page: 1, cid: 98 }, { page: 2, cid: 99, part: '来源分段' }] },
+      code: 0,
+      data: {
+        owner: { name: '时风瞬K' },
+        desc: 'B站原视频简介内容',
+        pages: [{ page: 1, cid: 98 }, { page: 2, cid: 99, part: '来源分段' }],
+      },
+    });
+    if (url.pathname === '/x/tag/archive/tags') return Response.json({
+      code: 0,
+      data: [{ tag_name: '同人' }, { tag_name: '音乐' }],
     });
     if (url.pathname === '/x/player/videoshot') {
       assert.equal(url.searchParams.get('cid'), '99');
@@ -667,8 +680,8 @@ test('empty placeholder video tag does not block readable webpage content', asyn
     }
   };
   t.mock.method(globalThis, 'fetch', async () => new Response(html, { headers: { 'Content-Type': 'text/html; charset=utf-8' } }));
-  const env = { AI: { run: async () => ({ response: modelFields }) } };
-  assert.deepEqual(await generateEntry(env, { ...proposed, tags: '[]' }), { ...modelFields, tags: [] });
+  const env = { AI: { run: async () => ({ response: { ...modelFields, tags: ['直播数据', '公屏监测'] } }) } };
+  assert.deepEqual(await generateEntry(env, { ...proposed, tags: '[]' }), { ...modelFields, tags: ['直播数据', '公屏监测'] });
   assert(registeredSelectors.some((selector) => selector.includes('video[src], video source[src]')));
 });
 
@@ -877,4 +890,71 @@ test('failed publication retries the same claim before later approvals, then dis
   now += 60_000;
   await runJobs(env);
   assert.deepEqual(dispatches[5], payload(secondId, now));
+});
+
+test('editorial rules enforce MC tag, enrich sparse tags/descriptions, and strip forbidden tags', async (t) => {
+  const { env: submitEnv, request } = fixture();
+  submitEnv.AI = {};
+  assert.equal((await request('/submit', { ...proposed, tags: ['本人投稿'] })).status, 400);
+  assert.equal((await request('/submit', { ...proposed, tags: ['二创'] })).status, 400);
+
+  const mcText = '这是在我的世界粉丝服搭建的纪念建筑和地形展示作品，包含夜晚烟花效果、建筑细节与多角度视角巡游记录，适合观众参观浏览，视频同时展示大厅内部结构与周边景观。';
+  t.mock.method(globalThis, 'fetch', async () => new Response(mcText));
+
+  const calls = [];
+  const env = {
+    AI: {
+      run: async (_model, input) => {
+        const userText = input.messages[1].content;
+        calls.push(input.messages[0].content);
+        const parsed = JSON.parse(userText);
+        if (parsed.现有标签池) {
+          return {
+            response: {
+              title: 'MC粉丝服纪念馆',
+              section: '二创作品',
+              description: '粉丝服建筑展示。',
+              tags: ['本人投稿', '二创', '二创作品', '建筑'],
+            },
+          };
+        }
+        if (parsed.现有标签) {
+          return { response: { tags: ['建筑', '粉丝服', '二创', '纪念'] } };
+        }
+        return { response: { description: 'MC 粉丝服纪念建筑搭建与夜景烟花巡游展示。' } };
+      },
+    },
+  };
+
+  const entry = await generateEntry(env, { ...proposed, title: 'MC纪念馆', tags: '[]' });
+  assert.equal(calls.length, 2);
+  assert.equal(entry.description, 'MC 粉丝服纪念建筑搭建与夜景烟花巡游展示。');
+  assert(entry.tags.includes('MC'));
+  assert(!entry.tags.includes('本人投稿'));
+  assert(!entry.tags.includes('二创'));
+  assert(!entry.tags.includes('二创作品'));
+  assert(entry.tags.includes('建筑'));
+
+  const sparseEnv = {
+    AI: {
+      run: async (_model, input) => {
+        const parsed = JSON.parse(input.messages[1].content);
+        if (parsed.资源内容) {
+          return {
+            response: {
+              title: '普通同人短片',
+              section: '二创作品',
+              description: '火羽日常小短片，画面温馨可爱，描绘夜晚休息前的轻松片段。',
+              tags: [],
+            },
+          };
+        }
+        return { response: { tags: ['动画短片', '日常', '本人投稿'] } };
+      },
+    },
+  };
+  const nonMcText = '这是一部描绘火羽在和室准备入睡的温馨可爱同人动画短片，节奏轻松治愈，包含柔和灯光与卧室日常互动细节，适合睡前放松观看并感受角色氛围，片尾还附有轻柔舒缓的晚安画面。';
+  t.mock.method(globalThis, 'fetch', async () => new Response(nonMcText));
+  const enriched = await generateEntry(sparseEnv, { ...proposed, title: '日常小短片', tags: '[]' });
+  assert.deepEqual(enriched.tags, ['动画短片', '日常']);
 });

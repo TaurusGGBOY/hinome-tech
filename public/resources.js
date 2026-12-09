@@ -81,8 +81,8 @@ globalThis.RESOURCE_GROUPS = [
       {
         title: '绝对不会抛下B站去其他地方的日本vtuber',
         icon: 'original',
-        description: '火羽ひのめ的 B 站投稿。',
-        tags: ['本人投稿', '视频'],
+        description: '火羽ひのめ代表性 B 站视频，讲述坚持留在 B 站直播的初心。',
+        tags: ['代表作', '初心', '视频'],
         aliases: ['日本vtuber', '原投稿'],
         url: 'https://www.bilibili.com/video/BV1NR4y1o7bK',
       },
@@ -103,7 +103,7 @@ globalThis.RESOURCE_GROUPS = [
         title: '【火羽ひのめ】我对火羽的所见所闻',
         icon: 'letter',
         description: '巨妖影崩从个人视角讲述与火羽有关的见闻。',
-        tags: ['个人见闻'],
+        tags: ['个人见闻', '观众回忆'],
         aliases: ['巨妖影崩'],
         url: 'https://www.bilibili.com/video/BV15e411V7kT/',
       },
@@ -111,7 +111,7 @@ globalThis.RESOURCE_GROUPS = [
         title: '【魈格Yezpi】火羽老粉的匆匆那年那些事',
         icon: 'letter',
         description: '魈格Yezpi回顾作为火羽老观众的经历，由青山雨雀投稿。',
-        tags: ['老粉回忆'],
+        tags: ['老粉回忆', '观众讲述'],
         aliases: ['魈格', '青山雨雀'],
         url: 'https://www.bilibili.com/video/BV1wdpZ6hEQW/',
       },
@@ -119,7 +119,7 @@ globalThis.RESOURCE_GROUPS = [
         title: '老资历深情回忆：那些年与火羽大小姐和各位老资历的峥嵘岁月',
         icon: 'letter',
         description: 'ブリュンヒルト回忆火羽和早期观众，由冬来盼春至投稿。',
-        tags: ['老粉回忆'],
+        tags: ['老粉回忆', '早期历史'],
         aliases: ['冬来盼春至', '布伦希尔德'],
         url: 'https://www.bilibili.com/video/BV1W2Jv64EuG/',
       },
@@ -140,15 +140,15 @@ globalThis.RESOURCE_GROUPS = [
         title: '《信》',
         icon: 'letter',
         description: '丰川大肥鱼按时间串起火羽 2081 天的 B 站动态。',
-        tags: ['动态回顾', '时间轴'],
+        tags: ['动态回顾', '时间轴', '纪念'],
         aliases: ['信', '丰川大肥鱼'],
         url: 'https://www.bilibili.com/video/BV1fEpy67E9v',
       },
       {
         title: '《誓火未熄》',
         icon: 'anthem',
-        description: '火羽ひのめ应援曲。',
-        tags: ['应援曲', '音乐'],
+        description: '借木花开耶姬传说创作的火羽ひのめ原创应援曲与动画 MV。',
+        tags: ['应援曲', '音乐', 'MV'],
         aliases: ['誓火未熄'],
         url: 'https://www.bilibili.com/video/BV133nM68Eea',
       },
@@ -156,6 +156,30 @@ globalThis.RESOURCE_GROUPS = [
   },
 ];
 
-globalThis.RESOURCE_TAGS = [...new Set(globalThis.RESOURCE_GROUPS.flatMap(({ items }) =>
-  items.flatMap(({ tags }) => tags),
-))].sort((left, right) => left.localeCompare(right, 'zh-CN'));
+const CURATED_EXTRA_TAGS = [
+  'MC',
+  '动画短片',
+  '市长日常',
+  '鬼畜',
+  '同人',
+  '绘画',
+  '建筑',
+  '粉丝服',
+  'AI视频',
+  '圣诞',
+];
+
+const EXCLUDED_RESOURCE_TAGS = new Set([
+  '本人投稿',
+  '二创',
+  '二创作品',
+  ...globalThis.RESOURCE_GROUPS.map(({ title }) => title),
+]);
+
+globalThis.RESOURCE_TAGS = [...new Set([
+  ...globalThis.RESOURCE_GROUPS.flatMap(({ items }) =>
+    items.flatMap(({ tags }) => tags),
+  ),
+  ...CURATED_EXTRA_TAGS,
+])].filter((tag) => !EXCLUDED_RESOURCE_TAGS.has(tag))
+  .sort((left, right) => left.localeCompare(right, 'zh-CN'));

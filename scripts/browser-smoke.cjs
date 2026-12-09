@@ -525,7 +525,18 @@ async function main() {
       });
       assert(await page.getByRole('link', { name: /万舰的风景/ }).isVisible());
       assert.equal(await page.getByRole('link', { name: /火の眼/ }).count(), 0);
+      await input.fill('MC');
+      assert(await page.getByRole('link', { name: /火羽万舰纪念碑/ }).isVisible());
+      assert(await page.getByRole('link', { name: /火羽MC粉丝服应援拉票/ }).isVisible());
       await page.locator('#clear').click();
+      const disallowedTags = new Set(['本人投稿', '二创', '二创作品', '实用工具', '百科资料', '影像档案', '亲历回顾']);
+      const cardTagLists = await page.locator('#groups .card .tags').evaluateAll((nodes) =>
+        nodes.map((el) => Array.from(el.querySelectorAll('span'), (span) => span.textContent)),
+      );
+      assert(
+        cardTagLists.every((tags) => tags.length >= 2 && tags.every((tag) => !disallowedTags.has(tag))),
+        `${name}: all cards have >=2 valid tags without forbidden tags (${JSON.stringify(cardTagLists)})`,
+      );
       const links = await page
         .locator('#groups .item')
         .evaluateAll((nodes) =>

@@ -36,6 +36,16 @@ async function subtitles(params) {
   return (subtitle.body ?? []).map(({ content }) => content).join(' ').slice(0, 6500);
 }
 
+async function archiveTags(bvid) {
+  const tags = await api('/x/tag/archive/tags', { bvid });
+  if (!Array.isArray(tags)) return [];
+  return tags
+    .map((item) => (typeof item?.tag_name === 'string' ? item.tag_name.trim() : ''))
+    .filter(Boolean)
+    .slice(0, 15)
+    .map((tag) => tag.slice(0, 30));
+}
+
 export async function bilibiliSource({ bvid, page }) {
   if (typeof bvid !== 'string' || !/^BV[0-9A-Za-z]{10}$/.test(bvid) || !Number.isInteger(page) || page < 1) {
     throw new Error('Invalid Bilibili video');
@@ -44,11 +54,14 @@ export async function bilibiliSource({ bvid, page }) {
   const part = view.pages?.find((item) => item.page === page);
   if (!part?.cid) throw new Error('Bilibili part unavailable');
   const params = { bvid, cid: String(part.cid) };
-  const [sprites, transcript] = await Promise.all([
+  const [sprites, transcript, tags] = await Promise.all([
     storyboard(params).catch(() => []),
     subtitles(params).catch(() => ''),
+    archiveTags(bvid).catch(() => []),
   ]);
   if (!sprites.length && !transcript) throw new Error('Bilibili source unavailable');
   const title = [...new Set([view.title, part.part].filter(Boolean))].join(' · ').slice(0, 180);
-  return { title, sprites, subtitles: transcript };
+  const author = (typeof view.owner?.name === 'string' ? view.owner.name : '').trim().slice(0, 60);
+  const description = (typeof view.desc === 'string' ? view.desc : '').replace(/\s+/g, ' ').trim().slice(0, 800);
+  return { title, author, description, tags, sprites, subtitles: transcript };
 }

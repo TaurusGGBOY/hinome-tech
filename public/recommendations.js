@@ -4,27 +4,38 @@ window.HINOME_RECOMMENDATIONS = [
     "url": "https://www.bilibili.com/video/BV19QsA6aE4C",
     "title": "火羽ひのめ《信》Ai教案短片",
     "section": "二创作品",
-    "description": "以《信》为题的火羽短片，从校园走到神社与夜海。",
-    "tags": []
+    "description": "以《信》为题的 AI 叙事短片，从校园走到神社与万舰夜海。",
+    "tags": [
+      "AI视频",
+      "动画短片",
+      "剧情",
+      "万舰"
+    ]
   },
   {
     "id": "40532d55-a3d4-4dcb-873b-f902faf79008",
     "url": "https://www.bilibili.com/video/BV1TvyZz6ERq",
     "title": "关于坠入火羽这件事",
     "section": "二创作品",
-    "description": "火羽故事 MV，串起校园、深夜直播与万舰庆典。",
-    "tags": []
+    "description": "致敬《声之形》的 4K 故事 MV，串起校园、直播与万舰庆典。",
+    "tags": [
+      "MV",
+      "AI视频",
+      "故事短片",
+      "万舰"
+    ]
   },
   {
     "id": "63cc1ff6-c3ae-46fa-a02d-4b7d4e893361",
     "url": "https://se-barrier.top/",
     "title": "日之目结界",
     "section": "实用工具",
-    "description": "公屏监测与守护平台",
+    "description": "非官方直播数据归档与公屏监测平台，含每场统计、弹幕与 SC。",
     "tags": [
       "直播数据",
       "弹幕",
-      "直播回放"
+      "SC",
+      "公屏监测"
     ]
   },
   {
@@ -32,11 +43,12 @@ window.HINOME_RECOMMENDATIONS = [
     "url": "https://www.bilibili.com/video/BV1Fx1KzSEpv",
     "title": "火羽市长的日常 03",
     "section": "二创作品",
-    "description": "火羽市长与市民互动的日常生活动画短片",
+    "description": "火羽市长打扫神社、新年拜年，并驾驶市长号守护小镇的动画短片。",
     "tags": [
       "动画短片",
       "市长日常",
-      "二创作品"
+      "AI视频",
+      "剧情"
     ]
   },
   {
@@ -44,11 +56,12 @@ window.HINOME_RECOMMENDATIONS = [
     "url": "https://b23.tv/50qaGW3",
     "title": "火羽市长的日常 01",
     "section": "二创作品",
-    "description": "海雾中出现奇怪机械，火羽驾驶市长号出动。",
+    "description": "海雾中出现奇怪机械，火羽驾驶蟹型机甲市长号出动守护小镇。",
     "tags": [
-      "视频",
       "动画短片",
-      "市长日常"
+      "市长日常",
+      "AI视频",
+      "剧情"
     ]
   },
   {
@@ -56,9 +69,12 @@ window.HINOME_RECOMMENDATIONS = [
     "url": "https://www.bilibili.com/video/BV15MC3zUEWS/?spm_id_from=333.1387.homepage.video_card.click&vd_source=8e800b5835b809606a69b1ca7fd6a378",
     "title": "火羽市长的小小日常02",
     "section": "二创作品",
-    "description": "火羽市长在房间里睡觉。",
+    "description": "Q版火羽穿睡衣在和室钻进被窝准备入睡的温馨日语萌系小短片。",
     "tags": [
-      "本人投稿"
+      "动画短片",
+      "市长日常",
+      "萌系",
+      "日语MV"
     ]
   },
   {
@@ -66,12 +82,12 @@ window.HINOME_RECOMMENDATIONS = [
     "url": "https://www.bilibili.com/video/BV1xdypzuEND/?share_source=copy_web&vd_source=8a88c7bcd66d4de714863af9c9dc4f44",
     "title": "火羽市长的日常02",
     "section": "二创作品",
-    "description": "圣诞场景，市长与孩子们互动",
+    "description": "圣诞节里火羽驾驶市长号帮镇上孩子准备礼物、共度温馨圣诞夜。",
     "tags": [
       "圣诞",
-      "火羽市长的日常",
-      "动画",
-      "二创"
+      "动画短片",
+      "市长日常",
+      "剧情"
     ]
   },
   {
@@ -79,10 +95,12 @@ window.HINOME_RECOMMENDATIONS = [
     "url": "https://www.bilibili.com/video/BV1Deksz5ENi/?spm_id_from=333.1387.homepage.video_card.click&vd_source=8e800b5835b809606a69b1ca7fd6a378",
     "title": "【火羽ひのめ】Padoru Padoru! · Hinome-Padoru-4K",
     "section": "二创作品",
-    "description": "视频为火羽ひのめ投稿的Padoru Padoru",
+    "description": "Q版圣诞火羽驾驶市长号魔性唱跳的 Padoru 圣诞鬼畜短片。",
     "tags": [
-      "本人投稿",
-      "二创作品"
+      "鬼畜",
+      "圣诞",
+      "市长日常",
+      "Padoru"
     ]
   },
   {
@@ -90,11 +108,12 @@ window.HINOME_RECOMMENDATIONS = [
     "url": "https://www.bilibili.com/video/BV1e9kDz4EY8/?spm_id_from=333.1387.favlist.content.click&vd_source=8e800b5835b809606a69b1ca7fd6a378",
     "title": "火羽ひのめ R-Type二创",
     "section": "二创作品",
-    "description": "地联参拾弐舰队指挥官火羽ひのめ 二创作品",
+    "description": "R-Type 军服指挥官版火羽同人约稿，展示线稿到上色过程。",
     "tags": [
       "R-Type",
-      "二创",
-      "火羽ひのめ"
+      "绘画",
+      "同人",
+      "异形战机"
     ]
   },
   {
@@ -102,12 +121,13 @@ window.HINOME_RECOMMENDATIONS = [
     "url": "https://www.bilibili.com/video/BV1osWE63Eiv/?spm_id_from=333.1387.homepage.video_card.click&vd_source=8e800b5835b809606a69b1ca7fd6a378",
     "title": "火羽万舰纪念碑",
     "section": "二创作品",
-    "description": "火羽万舰纪念碑建筑过程和效果",
+    "description": "MC 粉丝服实搭巨型万舰纪念碑的建造延时与夜景烟花展示。",
     "tags": [
+      "MC",
       "万舰",
-      "纪念碑",
       "建筑",
-      "火羽"
+      "纪念碑",
+      "粉丝服"
     ]
   },
   {
@@ -115,9 +135,12 @@ window.HINOME_RECOMMENDATIONS = [
     "url": "https://www.bilibili.com/video/BV1YCxj6MESq/?spm_id_from=333.1387.collection.video_card.click&vd_source=8e800b5835b809606a69b1ca7fd6a378",
     "title": "大小姐的彩虹猫洗脑循环",
     "section": "二创作品",
-    "description": "视频以动态图像展示",
+    "description": "时风瞬K取材直播音频制作的火羽版彩虹猫像素风洗脑循环视频。",
     "tags": [
-      "视频",
+      "彩虹猫",
+      "鬼畜",
+      "洗脑循环",
+      "像素风",
       "音乐"
     ]
   },
@@ -126,11 +149,12 @@ window.HINOME_RECOMMENDATIONS = [
     "url": "https://www.bilibili.com/video/BV1u21BzsEvE/?spm_id_from=333.1387.homepage.video_card.click&vd_source=8e800b5835b809606a69b1ca7fd6a378",
     "title": "火羽MC粉丝服应援拉票|末地本无光，我们携手创造太阳！火羽末地大厅",
     "section": "二创作品",
-    "description": "火羽末地大厅的场景，包含建筑和末地主题装饰。",
+    "description": "MC 粉丝服大型末地大厅从零建造延时与星空火羽巨像应援展示。",
     "tags": [
-      "二创",
       "MC",
+      "建筑",
       "末地大厅",
+      "粉丝服",
       "应援拉票"
     ]
   }

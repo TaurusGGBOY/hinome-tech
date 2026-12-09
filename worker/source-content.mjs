@@ -83,10 +83,26 @@ async function bilibiliContent(url, env) {
     signal: AbortSignal.timeout(21_000),
   });
   const source = JSON.parse(new TextDecoder().decode(await readBytes(response, 64 * 1024)));
-  const images = await bilibiliFrames(source.sprites);
-  const subtitles = textOf(source.subtitles);
+  const images = await bilibiliFrames(source.sprites ?? []);
+  const subtitles = textOf(source.subtitles ?? '');
   if (!images.length && !subtitles) throw new Error('source_unavailable');
-  return { kind: 'B站视频', title: textOf(source.title), subtitles, images };
+  const author = typeof source.author === 'string' ? textOf(source.author).slice(0, 60) : '';
+  const description = typeof source.description === 'string' ? textOf(source.description).slice(0, 800) : '';
+  const tags = Array.isArray(source.tags)
+    ? source.tags
+      .filter((tag) => typeof tag === 'string' && tag.trim())
+      .map((tag) => tag.trim().slice(0, 30))
+      .slice(0, 15)
+    : [];
+  return {
+    kind: 'B站视频',
+    title: textOf(source.title ?? ''),
+    ...(author && { author }),
+    ...(description && { description }),
+    ...(tags.length && { tags }),
+    subtitles,
+    images,
+  };
 }
 
 async function webpageContent(response) {

@@ -1,9 +1,11 @@
 import '../public/resources.js';
 
-const allowedTags = new Set(globalThis.RESOURCE_TAGS);
+export const sections = ['实用工具', '百科资料', '影像档案', '亲历回顾', '二创作品'];
+export const disallowedTags = new Set(['本人投稿', '二创', '二创作品', ...sections]);
+
+const allowedTags = new Set(globalThis.RESOURCE_TAGS.filter((tag) => !disallowedTags.has(tag)));
 
 export const resourceTags = [...allowedTags];
-export const sections = ['实用工具', '百科资料', '影像档案', '亲历回顾', '二创作品'];
 export const receiptPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
 export function cleanText(value, limit) {
@@ -51,7 +53,11 @@ export function tagsFrom(value) {
 
 export function editedTags(value) {
   if (!Array.isArray(value) || value.length > 6) throw new Error('invalid_tags');
-  return [...new Set(value.map((tag) => cleanText(tag, 20)))];
+  return [...new Set(
+    value
+      .map((tag) => cleanText(tag, 20))
+      .filter((tag) => !disallowedTags.has(tag)),
+  )];
 }
 
 export function existingTags(value) {
