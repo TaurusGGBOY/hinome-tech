@@ -73,5 +73,16 @@ window.HINOME_RECOMMENDATIONS = [
       "动画",
       "二创"
     ]
+  },
+  {
+    "id": "88751e7d-1941-4f25-b7ff-6d83cdbd0533",
+    "url": "https://www.bilibili.com/video/BV1Deksz5ENi/?spm_id_from=333.1387.homepage.video_card.click&vd_source=8e800b5835b809606a69b1ca7fd6a378",
+    "title": "【火羽ひのめ】Padoru Padoru! · Hinome-Padoru-4K",
+    "section": "二创作品",
+    "description": "视频为火羽ひのめ投稿的Padoru Padoru",
+    "tags": [
+      "本人投稿",
+      "二创作品"
+    ]
   }
 ];
