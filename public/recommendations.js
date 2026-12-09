@@ -157,5 +157,18 @@ window.HINOME_RECOMMENDATIONS = [
       "粉丝服",
       "应援拉票"
     ]
+  },
+  {
+    "id": "ec5bd090-0f38-46dd-a760-2b30afaeb4f8",
+    "url": "https://www.bilibili.com/video/BV1ajCezrEEU/?spm_id_from=333.1387.homepage.video_card.click&vd_source=8e800b5835b809606a69b1ca7fd6a378",
+    "title": "火羽MC粉丝服 | kobuta世界杯，kobuta大力神杯 · 奖杯展示",
+    "section": "二创作品",
+    "description": "展示火羽MC粉丝服中的奖杯，世界杯和大力神杯的Minecraft版本",
+    "tags": [
+      "MC",
+      "粉丝服",
+      "奖杯",
+      "建筑"
+    ]
   }
 ];
