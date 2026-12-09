@@ -1,5 +1,5 @@
 import { editedFields, linkKey, receiptPattern, submission } from './fields.mjs';
-import { checkPublication, claimPublication, refreshReviewCard, runJobs } from './jobs.mjs';
+import { checkPublication, claimPublication, dispatchPublications, refreshReviewCard, retryPublication, runJobs } from './jobs.mjs';
 import { applyCardAction } from './card-review.mjs';
 import { digest, equal, query } from './security.mjs';
 
@@ -76,7 +76,7 @@ async function submit(env, body, ip, test = false) {
   return [202, test ? { id } : { accepted: true }];
 }
 
-async function publication(request, env, path) {
+async function publication(request, env, ctx, path) {
   if (!equal(request.headers.get('Authorization'), env.PUBLISH_TOKEN && 'Bearer ' + env.PUBLISH_TOKEN)) {
     return error(401, 'Unauthorized');
   }
@@ -85,10 +85,17 @@ async function publication(request, env, path) {
     return submit(env, await readJson(request), 'operator-test', true);
   }
   if (path === '/internal/claim' && request.method === 'POST') {
-    return [200, { id: await claimPublication(db) }];
+    return [200, await claimPublication(db) ?? { id: null }];
   }
-  const match = /^\/internal\/publication\/([^/]+)$/.exec(path);
+  const match = /^\/internal\/publication\/([^/]+)(\/retry)?$/.exec(path);
   if (!match || !receiptPattern.test(match[1])) return error(404, 'Not found');
+  if (match[2]) {
+    if (request.method !== 'POST') return error(405, 'Method not allowed');
+    const { dispatchAt } = await readJson(request);
+    if (!Number.isSafeInteger(dispatchAt) || dispatchAt <= 0) return error(400, 'Invalid dispatch time');
+    await retryPublication(db, match[1], dispatchAt);
+    return [200, { accepted: true }];
+  }
   const row = await query(db, `SELECT id, state, edited, url FROM submissions
     WHERE id = ? AND test = 0 AND state IN ('publish','deploy','published')`, match[1]).first();
   if (!row) return error(404, 'Not found');
@@ -98,12 +105,15 @@ async function publication(request, env, path) {
     }];
   }
   if (request.method === 'POST') {
-    if (row.state === 'publish' && !await checkPublication(env, row)) {
+    if (row.state === 'published') return [200, { accepted: true }];
+    if (!await checkPublication(env, row)) {
       return error(409, 'Live catalog has not been verified');
     }
     const now = Date.now();
-    await query(db, `UPDATE submissions SET state = 'deploy', next_at = ?, updated = ?
-      WHERE id = ? AND state = 'publish'`, now, now, row.id).run();
+    const completed = await query(db, `UPDATE submissions SET state = 'published', published = ?,
+      next_at = ?, updated = ?, last_error = NULL, attempts = 0, lease = NULL, leased_until = NULL
+      WHERE id = ? AND state IN ('publish', 'deploy') RETURNING id`, now, now, now, row.id).first();
+    if (completed) ctx.waitUntil(dispatchPublications(env));
     return [200, { accepted: true }];
   }
   return error(405, 'Method not allowed');
@@ -144,7 +154,7 @@ async function handle(request, env, ctx) {
     ctx.waitUntil(refreshReviewCard(env, action.messageId, result.card));
     return [200, { outcome: result.outcome }];
   }
-  if (path.startsWith('/internal/')) return publication(request, env, path);
+  if (path.startsWith('/internal/')) return publication(request, env, ctx, path);
   if (path === '/config' && request.method === 'GET') {
     return [200, { accepting: env.INTAKE_MODE === 'live' && ready(env) }];
   }

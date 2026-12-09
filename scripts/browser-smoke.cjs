@@ -3,9 +3,33 @@ const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
+const { isDeepStrictEqual } = require('node:util');
+const { setTimeout: delay } = require('node:timers/promises');
+require('../public/resources.js');
 const root = path.resolve(__dirname, '../public');
 const releases = JSON.parse(fs.readFileSync(path.join(root, 'releases.json'), 'utf8'));
+
+async function openCatalog(page, url, expectedLinks, name) {
+  let links;
+  for (let attempt = 1; attempt <= 5; attempt++) {
+    const response = await page.goto(url, { waitUntil: 'networkidle' });
+    assert.equal(response.status(), 200);
+    links = await page.locator('#groups .item').evaluateAll((items) => items.map((item) => item.href));
+    if (isDeepStrictEqual(links, expectedLinks)) return;
+    if (attempt < 5) {
+      console.warn(`${name}: catalog differs from the candidate (attempt ${attempt}); retrying`);
+      await delay(3000);
+    }
+  }
+  assert.deepEqual(links, expectedLinks, `${name}: browser catalog must match the candidate`);
+}
+
 async function main() {
+  const { parseCatalog } = await import('../worker/fields.mjs');
+  const recommendations = parseCatalog(fs.readFileSync(path.join(root, 'recommendations.js'), 'utf8'));
+  const expectedLinks = globalThis.RESOURCE_GROUPS.flatMap(({ title, items }) =>
+    [...items, ...recommendations.filter(({ section }) => section === title)]
+      .map(({ url }) => new URL(url).href));
   let server;
   let url = process.argv[2];
   if (!url) {
@@ -64,10 +88,8 @@ async function main() {
       page.on('console', (msg) => {
         if (msg.type() === 'error') errors.push(msg.text());
       });
-      const response = await page.goto(url, { waitUntil: 'networkidle' });
-      assert.equal(response.status(), 200);
-      const initialCount = await page.locator('#groups .item').count();
-      assert(initialCount >= 6);
+      await openCatalog(page, url, expectedLinks, name);
+      const initialCount = expectedLinks.length;
       assert.deepEqual(await page.locator('#groups .group h2').allTextContents(), [
         '实用工具',
         '百科资料',
@@ -417,7 +439,7 @@ async function main() {
       await page.goto(new URL('about.html#hinome-eye', url).href);
       await siteDialog.waitFor();
       assert.equal(new URL(page.url()).pathname, new URL(homeUrl).pathname);
-      await page.goto(homeUrl);
+      await openCatalog(page, homeUrl, expectedLinks, name);
 
       assert.equal(await page.locator('h1').innerText(), '火市 技術課');
       assert.equal(

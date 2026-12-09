@@ -27,5 +27,18 @@ jobs:
           id="$(jq -er '.id // ""' <<< "$packet")"
           if [[ -n "$id" ]]; then
             [[ "$id" =~ ^[0-9a-f-]{36}$ ]]
-            gh workflow run publish.yml -R "$GITHUB_REPOSITORY" --ref main -f recommendation_id="$id"
+            dispatch_at="$(jq -er '.dispatchAt // ""' <<< "$packet")"
+            if [[ -z "$dispatch_at" ]]; then
+              gh workflow run publish.yml -R "$GITHUB_REPOSITORY" --ref main -f recommendation_id="$id"
+            else
+              [[ "$dispatch_at" =~ ^[0-9]{13}$ ]]
+              if ! gh workflow run publish.yml -R "$GITHUB_REPOSITORY" --ref main \
+                -f recommendation_id="$id" -f recommendation_dispatch_at="$dispatch_at"; then
+                curl --silent --show-error --fail --max-time 15 --retry 2 -X POST \
+                  -H "Authorization: Bearer $RECOMMENDATION_TOKEN" -H 'Content-Type: application/json' \
+                  --data "{\"dispatchAt\":$dispatch_at}" \
+                  "$RECOMMENDATION_API/internal/publication/$id/retry" >/dev/null
+                exit 1
+              fi
+            fi
           fi

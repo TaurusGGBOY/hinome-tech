@@ -132,6 +132,7 @@ test('day cap, per-network cap and backlog cap are durable', () => {
 
 test('real decision field flows separately into an allowlisted edit and awaits verified publication', async (t) => {
   const { sql, env, request } = fixture();
+  t.mock.method(Date, 'now', () => testTime);
   const opinion = '换成影像档案，简介补足实际内容。';
   let entry;
   let prompt;
@@ -167,14 +168,15 @@ test('real decision field flows separately into an allowlisted edit and awaits v
   assert(!JSON.stringify(prompt).includes(proposed.description));
   assert.deepEqual((await request('/updates')).body, { updates: [], next: null });
   assert.equal((await request('/internal/claim', {}, { internal: false })).status, 401);
-  assert.deepEqual((await request('/internal/claim', null, { internal: true, method: 'POST' })).body, { id });
+  assert.deepEqual((await request('/internal/claim', null, { internal: true, method: 'POST' })).body,
+    { id, dispatchAt: testTime });
   const data = (await request('/internal/publication/' + id, null, { internal: true })).body;
   assert.deepEqual(data, { id, state: 'publish', url: proposed.url, ...edit });
   assert.equal((await request('/internal/publication/' + id, {}, { internal: true })).status, 409);
   entry = { id, url: proposed.url, ...edit };
   assert.equal((await request('/internal/publication/' + id, {}, { internal: true })).status, 200);
-  await runJobs(env);
   const { published } = sql.prepare('SELECT published FROM submissions').get();
+  assert.equal(published, testTime);
   assert.deepEqual((await request('/updates')).body, {
     updates: [{ ...modelFields, url: proposed.url, published }], next: null,
   });
@@ -765,7 +767,7 @@ test('post-approval progress reports every 5 minutes until published, skipping t
   assert.equal(formatProgressMessage({ ...sql.prepare('SELECT * FROM submissions WHERE id=?').get(liveId) }, now).includes('发布完成'), true);
 });
 
-test('worker actively dispatches publish.yml when GitHub dispatch is configured and rolls back on failure', async (t) => {
+test('failed publication retries the same claim before later approvals, then dispatches the next on verification', async (t) => {
   const { sql, env, request } = fixture();
   env.GITHUB_REPO = 'TaurusGGBOY/hinome-tech';
   env.GITHUB_DISPATCH_TOKEN = 'ghp_test_dispatch_token';
@@ -775,6 +777,7 @@ test('worker actively dispatches publish.yml when GitHub dispatch is configured 
   env.AI = { run: async () => ({ response: modelFields }) };
 
   let dispatchMode = 'ok';
+  let liveEntry;
   const dispatches = [];
   const progressReports = [];
   t.mock.method(globalThis, 'fetch', async (input, options) => {
@@ -792,6 +795,9 @@ test('worker actively dispatches publish.yml when GitHub dispatch is configured 
       progressReports.push(payload);
       return Response.json({ messageId: 'om_prog_' + progressReports.length });
     }
+    if (url.origin === origin) {
+      return new Response('window.HINOME_RECOMMENDATIONS = ' + JSON.stringify(liveEntry ? [liveEntry] : []) + ';\n');
+    }
     if (url.href.startsWith(proposed.url)) {
       return new Response(sourceText);
     }
@@ -805,39 +811,70 @@ test('worker actively dispatches publish.yml when GitHub dispatch is configured 
   sql.prepare("UPDATE submissions SET state='edit', decided=?, updated=?, next_at=0 WHERE id=?").run(now - 1000, now - 1000, firstId);
   sql.prepare("UPDATE submissions SET state='publish', edited=?, decided=?, updated=?, next_at=0 WHERE id=?").run(JSON.stringify(edit), now, now, secondId);
 
-  // If GitHub returns 500, publish_dispatch_at is rolled back so next tick retries cleanly.
+  const payload = (id, at) => ({
+    ref: 'main', inputs: { recommendation_id: id, recommendation_dispatch_at: String(at) },
+  });
+  const publication = '/internal/publication/' + firstId;
+  const row = () => sql.prepare('SELECT * FROM submissions WHERE id=?').get(firstId);
+  const retry = (dispatchAt) => request(publication + '/retry', { dispatchAt }, { internal: true });
+  assert.equal((await request(publication + '/retry', { dispatchAt: now })).status, 401);
+  assert.equal((await retry('bad')).status, 400);
+
+  // GitHub dispatch errors preserve the queue head and set a short retry.
   dispatchMode = '500';
   await runJobs(env);
   assert.equal(dispatches.length, 1);
-  assert.deepEqual(dispatches[0], { ref: 'main', inputs: { recommendation_id: firstId } });
-  assert.equal(sql.prepare('SELECT publish_dispatch_at FROM submissions WHERE id=?').get(firstId).publish_dispatch_at, null);
-  assert.match(progressReports[0].text, /等待 GitHub Actions 发布队列认领/);
+  assert.deepEqual(dispatches[0], payload(firstId, now));
+  assert.equal(row().next_at, now + 60_000);
+  assert.equal(row().last_error, 'retry_publish');
+  assert.match(progressReports[0].text, /发布失败，等待自动重试/);
+  await runJobs(env);
+  assert.equal(dispatches.length, 1);
 
-  // If GitHub throws, publish_dispatch_at is also rolled back.
-  now += 5 * 60_000;
+  now += 60_000;
   dispatchMode = 'throw';
   await runJobs(env);
   assert.equal(dispatches.length, 2);
-  assert.equal(sql.prepare('SELECT publish_dispatch_at FROM submissions WHERE id=?').get(firstId).publish_dispatch_at, null);
+  assert.equal(row().next_at, now + 2 * 60_000);
 
-  // When GitHub accepts (204), publish_dispatch_at is recorded and progress shows dispatched.
-  now += 5 * 60_000;
+  now += 2 * 60_000;
   dispatchMode = 'ok';
   await runJobs(env);
   assert.equal(dispatches.length, 3);
-  assert.deepEqual(dispatches[2], { ref: 'main', inputs: { recommendation_id: firstId } });
-  assert.equal(sql.prepare('SELECT publish_dispatch_at FROM submissions WHERE id=?').get(firstId).publish_dispatch_at, now);
-  assert.match(progressReports.filter((r) => r.id === firstId).at(-1).text, /已进入 GitHub Actions 发布队列/);
-  assert.match(progressReports.filter((r) => r.id === secondId).at(-1).text, /等待 GitHub Actions 发布队列认领/);
-
-  // Within 25 minutes, another tick does not dispatch again (neither firstId nor secondId).
-  now += 5 * 60_000;
+  assert.deepEqual(dispatches[2], payload(firstId, now));
+  const dispatchAt = now;
+  await retry(now - 60_000);
+  assert.equal(row().last_error, null);
+  assert.equal((await retry(dispatchAt)).status, 200);
+  await retry(dispatchAt);
+  assert.equal(row().attempts, 3);
+  now += 3 * 60_000;
   await runJobs(env);
   assert.equal(dispatches.length, 3);
 
-  // After 25 minutes, if still in publish, it re-dispatches.
-  now += 21 * 60_000;
-  await runJobs(env);
+  now += 60_000;
+  await Promise.all([runJobs(env), runJobs(env)]);
   assert.equal(dispatches.length, 4);
-  assert.deepEqual(dispatches[3], { ref: 'main', inputs: { recommendation_id: firstId } });
+  assert.deepEqual(dispatches[3], payload(firstId, now));
+  assert.equal((await request(publication, {}, { internal: true })).status, 409);
+
+  liveEntry = { id: firstId, url: proposed.url, ...edit };
+  const background = [];
+  const complete = () => request(publication, {}, { internal: true, waitUntil: (task) => background.push(task) });
+  assert.equal((await complete()).status, 200);
+  assert.equal(row().state, 'published');
+  assert.equal(row().published, now);
+  assert.equal((await complete()).status, 200);
+  assert.equal(background.length, 1);
+  await Promise.all(background);
+  assert.equal(dispatches.length, 5);
+  assert.deepEqual(dispatches[4], payload(secondId, now));
+
+  // A lost workflow callback still has the existing 25-minute recovery fallback.
+  now += 24 * 60_000;
+  await runJobs(env);
+  assert.equal(dispatches.length, 5);
+  now += 60_000;
+  await runJobs(env);
+  assert.deepEqual(dispatches[5], payload(secondId, now));
 });

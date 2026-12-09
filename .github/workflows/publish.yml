@@ -11,6 +11,10 @@ on:
         description: 'Approved recommendation receipt. Used by the recommendation queue.'
         required: false
         type: string
+      recommendation_dispatch_at:
+        description: 'Timestamp of the queue claim for this run.'
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -30,6 +34,7 @@ jobs:
       RELEASE_TAG: ${{ inputs.release_tag }}
       SITE_SHA: ${{ github.sha }}
       RECOMMENDATION_ID: ${{ inputs.recommendation_id }}
+      RECOMMENDATION_DISPATCH_AT: ${{ inputs.recommendation_dispatch_at }}
       RECOMMENDATION_API: https://hinome-tech-recommendations.gaoguobin12.workers.dev
       PUBLIC_URL: https://hinome-tech.pages.dev/
       CHROME_PATH: /opt/hinome-ci-tools/bin/google-chrome
@@ -127,6 +132,17 @@ jobs:
           curl --silent --show-error --fail --max-time 30 --retry 2 -X POST \
             -H "Authorization: Bearer $RECOMMENDATION_TOKEN" \
             "$RECOMMENDATION_API/internal/publication/$RECOMMENDATION_ID" >/dev/null
+
+      - name: Return a failed recommendation to the queue
+        if: failure() && inputs.recommendation_id != '' && inputs.recommendation_dispatch_at != ''
+        env:
+          RECOMMENDATION_TOKEN: ${{ secrets.RECOMMENDATION_PUBLISH_TOKEN }}
+        run: |
+          [[ "$RECOMMENDATION_ID" =~ ^[0-9a-f-]{36}$ && "$RECOMMENDATION_DISPATCH_AT" =~ ^[0-9]{13}$ ]]
+          curl --silent --show-error --fail --max-time 15 --retry 2 -X POST \
+            -H "Authorization: Bearer $RECOMMENDATION_TOKEN" -H 'Content-Type: application/json' \
+            --data "{\"dispatchAt\":$RECOMMENDATION_DISPATCH_AT}" \
+            "$RECOMMENDATION_API/internal/publication/$RECOMMENDATION_ID/retry" >/dev/null
 
       - name: Clean workspace dependencies and expired caches
         if: always()

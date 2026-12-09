@@ -10,7 +10,7 @@ INTAKE_MODE = "closed"
 APPROVAL_MODE = "native"
 
 [triggers]
-crons = ["*/5 * * * *"]
+crons = ["* * * * *"]
 
 [[d1_databases]]
 binding = "DB"

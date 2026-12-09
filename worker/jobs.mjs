@@ -7,7 +7,7 @@ const day = 1440 * minute;
 const leaseLength = 150_000;
 const dispatchWindow = 25 * minute;
 const cardDeliveryWindow = 50 * minute;
-const progressInterval = 4 * minute;
+const progressInterval = 5 * minute;
 const textModel = '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
 const sentenceSegmenter = new Intl.Segmenter('zh', { granularity: 'sentence' });
 const beijingFormatter = new Intl.DateTimeFormat('sv-SE', {
@@ -35,13 +35,24 @@ async function claim(db, state, limit) {
 
 export async function claimPublication(db, now = Date.now()) {
   const cutoff = now - dispatchWindow;
-  const row = await query(db, `UPDATE submissions SET publish_dispatch_at = ?
+  // A failed run may already have committed a new site version to main.
+  // Resume that publication before assigning any other submission a release.
+  return query(db, `UPDATE submissions SET publish_dispatch_at = ?, last_error = NULL
     WHERE id = (SELECT id FROM submissions WHERE state = 'publish' AND test = 0
-      AND (publish_dispatch_at IS NULL OR publish_dispatch_at < ?)
-      ORDER BY decided LIMIT 1)
-    AND NOT EXISTS (SELECT 1 FROM submissions WHERE state = 'publish' AND publish_dispatch_at >= ?)
-    RETURNING id`, now, cutoff, cutoff).first();
-  return row?.id ?? null;
+      ORDER BY publish_dispatch_at IS NULL, publish_dispatch_at, decided, id LIMIT 1)
+    AND next_at <= ?
+    AND (publish_dispatch_at IS NULL OR publish_dispatch_at <= ? OR last_error = 'retry_publish')
+    AND NOT EXISTS (SELECT 1 FROM submissions WHERE state = 'publish'
+      AND publish_dispatch_at > ? AND COALESCE(last_error, '') <> 'retry_publish')
+    RETURNING id, publish_dispatch_at AS dispatchAt`, now, now, cutoff, cutoff).first();
+}
+
+export async function retryPublication(db, id, dispatchAt, now = Date.now()) {
+  await query(db, `UPDATE submissions SET last_error = 'retry_publish',
+    next_at = ? + MIN(30, 1 << MIN(attempts, 5)) * ?,
+    attempts = attempts + 1
+    WHERE id = ? AND state = 'publish' AND publish_dispatch_at = ? AND last_error IS NULL`,
+  now, minute, id, dispatchAt).run();
 }
 
 export async function dispatchPublications(env, now = Date.now()) {
@@ -49,8 +60,9 @@ export async function dispatchPublications(env, now = Date.now()) {
       !/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(env.GITHUB_REPO)) {
     return null;
   }
-  const id = await claimPublication(env.DB, now);
-  if (!id) return null;
+  const claim = await claimPublication(env.DB, now);
+  if (!claim) return null;
+  const { id, dispatchAt } = claim;
   let dispatched = false;
   try {
     const response = await fetch(
@@ -64,7 +76,9 @@ export async function dispatchPublications(env, now = Date.now()) {
           'User-Agent': 'hinome-tech-recommendations',
           'X-GitHub-Api-Version': '2022-11-28',
         },
-        body: JSON.stringify({ ref: 'main', inputs: { recommendation_id: id } }),
+        body: JSON.stringify({ ref: 'main', inputs: {
+          recommendation_id: id, recommendation_dispatch_at: String(dispatchAt),
+        } }),
         redirect: 'manual',
         signal: AbortSignal.timeout(15_000),
       },
@@ -74,8 +88,7 @@ export async function dispatchPublications(env, now = Date.now()) {
     dispatched = false;
   }
   if (!dispatched) {
-    await query(env.DB, `UPDATE submissions SET publish_dispatch_at = NULL
-      WHERE id = ? AND state = 'publish' AND publish_dispatch_at = ?`, id, now).run();
+    await retryPublication(env.DB, id, dispatchAt);
     return null;
   }
   return id;
@@ -319,9 +332,13 @@ export function formatProgressMessage(row, now = Date.now()) {
       stageLine = '当前阶段：正在读取资源内容并生成目录简介';
     }
   } else if (row.state === 'publish') {
-    stageLine = row.publish_dispatch_at
-      ? `当前阶段：已进入 GitHub Actions 发布队列（认领时间：${beijingTime(row.publish_dispatch_at)}），正在测试与部署`
-      : '当前阶段：目录内容已生成，等待 GitHub Actions 发布队列认领';
+    if (row.last_error === 'retry_publish') {
+      stageLine = `当前阶段：发布失败，等待自动重试（下次尝试：${beijingTime(row.next_at)}）`;
+    } else {
+      stageLine = row.publish_dispatch_at
+        ? `当前阶段：已进入 GitHub Actions 发布队列（认领时间：${beijingTime(row.publish_dispatch_at)}），正在测试与部署`
+        : '当前阶段：目录内容已生成，等待 GitHub Actions 发布队列认领';
+    }
   } else {
     stageLine = '当前阶段：已部署至 Cloudflare Pages，等待公网目录回读确认';
   }
