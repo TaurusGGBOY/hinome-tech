@@ -84,5 +84,17 @@ window.HINOME_RECOMMENDATIONS = [
       "本人投稿",
       "二创作品"
     ]
+  },
+  {
+    "id": "7da9f19f-6d20-4957-9b22-f517bd88af17",
+    "url": "https://www.bilibili.com/video/BV1e9kDz4EY8/?spm_id_from=333.1387.favlist.content.click&vd_source=8e800b5835b809606a69b1ca7fd6a378",
+    "title": "火羽ひのめ R-Type二创",
+    "section": "二创作品",
+    "description": "地联参拾弐舰队指挥官火羽ひのめ 二创作品",
+    "tags": [
+      "R-Type",
+      "二创",
+      "火羽ひのめ"
+    ]
   }
 ];
