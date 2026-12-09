@@ -120,5 +120,18 @@ window.HINOME_RECOMMENDATIONS = [
       "视频",
       "音乐"
     ]
+  },
+  {
+    "id": "e0feea4a-52d4-418a-b582-62d80df3d4fb",
+    "url": "https://www.bilibili.com/video/BV1u21BzsEvE/?spm_id_from=333.1387.homepage.video_card.click&vd_source=8e800b5835b809606a69b1ca7fd6a378",
+    "title": "火羽MC粉丝服应援拉票|末地本无光，我们携手创造太阳！火羽末地大厅",
+    "section": "二创作品",
+    "description": "火羽末地大厅的场景，包含建筑和末地主题装饰。",
+    "tags": [
+      "二创",
+      "MC",
+      "末地大厅",
+      "应援拉票"
+    ]
   }
 ];
