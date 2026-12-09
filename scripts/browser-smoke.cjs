@@ -386,6 +386,9 @@ async function main() {
         });
       });
       const entry = topNav.getByRole('button', { name: '提交推荐', exact: true });
+      const siteVersion = footer.locator('#site-version');
+      await siteVersion.waitFor({ state: 'visible' });
+      assert.equal(await siteVersion.innerText(), releases[0].version);
       const footerRows = await footer.locator('.footer-links').evaluate((line) =>
         Array.from(line.querySelectorAll('a,span'), (item) => {
           const { top, height } = item.getBoundingClientRect();
@@ -417,7 +420,6 @@ async function main() {
       await recommendation.getByRole('button', { name: '关闭提交推荐' }).click();
       assert(await entry.evaluate((el) => el === document.activeElement));
       const updateEntry = topNav.getByRole('button', { name: '更新记录', exact: true });
-      assert.equal(await footer.locator('#site-version').innerText(), releases[0].version);
       await updateEntry.click();
       await updatePanel.getByText(releases[0].title, { exact: true }).first().waitFor();
       assert.deepEqual(await updatePanel.locator('article h3').allTextContents(), releases.map(({ title }) => title));
