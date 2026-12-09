@@ -109,5 +109,16 @@ window.HINOME_RECOMMENDATIONS = [
       "建筑",
       "火羽"
     ]
+  },
+  {
+    "id": "1ff8127f-5188-4c78-8e78-bcce990c1f4a",
+    "url": "https://www.bilibili.com/video/BV1YCxj6MESq/?spm_id_from=333.1387.collection.video_card.click&vd_source=8e800b5835b809606a69b1ca7fd6a378",
+    "title": "大小姐的彩虹猫洗脑循环",
+    "section": "二创作品",
+    "description": "视频以动态图像展示",
+    "tags": [
+      "视频",
+      "音乐"
+    ]
   }
 ];
