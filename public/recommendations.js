@@ -50,5 +50,15 @@ window.HINOME_RECOMMENDATIONS = [
       "动画短片",
       "市长日常"
     ]
+  },
+  {
+    "id": "1ee2e6b9-69f9-4407-abeb-bceb8fd3d13c",
+    "url": "https://www.bilibili.com/video/BV15MC3zUEWS/?spm_id_from=333.1387.homepage.video_card.click&vd_source=8e800b5835b809606a69b1ca7fd6a378",
+    "title": "火羽市长的小小日常02",
+    "section": "二创作品",
+    "description": "火羽市长在房间里睡觉。",
+    "tags": [
+      "本人投稿"
+    ]
   }
 ];
