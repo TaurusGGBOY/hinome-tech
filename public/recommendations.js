@@ -60,5 +60,18 @@ window.HINOME_RECOMMENDATIONS = [
     "tags": [
       "本人投稿"
     ]
+  },
+  {
+    "id": "f38727f6-b395-4920-a2b8-f9299f7dde80",
+    "url": "https://www.bilibili.com/video/BV1xdypzuEND/?share_source=copy_web&vd_source=8a88c7bcd66d4de714863af9c9dc4f44",
+    "title": "火羽市长的日常02",
+    "section": "二创作品",
+    "description": "圣诞场景，市长与孩子们互动",
+    "tags": [
+      "圣诞",
+      "火羽市长的日常",
+      "动画",
+      "二创"
+    ]
   }
 ];
