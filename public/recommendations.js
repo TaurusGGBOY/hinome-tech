@@ -96,5 +96,18 @@ window.HINOME_RECOMMENDATIONS = [
       "二创",
       "火羽ひのめ"
     ]
+  },
+  {
+    "id": "617fb3d5-59a8-4a47-8a32-c7df490e7c3b",
+    "url": "https://www.bilibili.com/video/BV1osWE63Eiv/?spm_id_from=333.1387.homepage.video_card.click&vd_source=8e800b5835b809606a69b1ca7fd6a378",
+    "title": "火羽万舰纪念碑",
+    "section": "二创作品",
+    "description": "火羽万舰纪念碑建筑过程和效果",
+    "tags": [
+      "万舰",
+      "纪念碑",
+      "建筑",
+      "火羽"
+    ]
   }
 ];
