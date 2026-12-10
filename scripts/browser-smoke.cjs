@@ -483,13 +483,20 @@ async function main() {
       const subtitles = page.getByRole('link', { name: /直播回放字幕检索/ });
       assert(await subtitles.isVisible());
       assert.equal(await subtitles.getAttribute('href'), 'https://hinome-subtitles.pages.dev/');
-      assert.deepEqual(await page.locator('#groups .group h2').allTextContents(), ['实用工具']);
+      assert.equal(
+        await subtitles.locator('xpath=ancestor::section').locator('h2').innerText(),
+        '实用工具',
+      );
       for (const [sectionTitle, videoIds] of Object.entries(expectedSections)) {
         await input.fill(sectionTitle);
-        assert.deepEqual(await page.locator('#groups .group h2').allTextContents(), [sectionTitle]);
-        const videoLinks = await page.locator('#groups .item').evaluateAll((items) =>
-          items.map((item) => new URL(item.href).pathname.split('/')[2]),
-        );
+        const sectionHeading = page.locator('#groups .group h2').filter({ hasText: sectionTitle });
+        assert.equal(await sectionHeading.count(), 1, sectionTitle);
+        const videoLinks = await sectionHeading
+          .locator('xpath=ancestor::section')
+          .locator('.item')
+          .evaluateAll((items) =>
+            items.map((item) => new URL(item.href).pathname.split('/')[2]),
+          );
         assert.deepEqual(videoLinks.slice(0, videoIds.length), videoIds, sectionTitle);
       }
       await input.fill('完全不存在的搜索');

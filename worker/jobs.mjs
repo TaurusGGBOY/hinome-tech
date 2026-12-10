@@ -25,6 +25,15 @@ const briefMin = 14;
 const briefLimit = 34;
 const minTags = 2;
 const mcPattern = /(?<![a-z0-9])mc(?![a-z0-9])|minecraft|我的世界/i;
+const controlCharPattern = /[\x00-\x08\x0b-\x1f\x7f]/;
+const unsafePublicTextPattern = /[<>]|https?:\/\/|[\w.%+-]+@[\w.-]+\.[a-z]{2,}/i;
+const fallbackSectionTags = {
+  '实用工具': ['在线工具', '站内检索'],
+  '百科资料': ['资料整理', '火羽资料'],
+  '影像档案': ['视频', '直播录像'],
+  '亲历回顾': ['观众回忆', '个人回顾'],
+  '二创作品': ['同人', '粉丝创作'],
+};
 
 async function claim(db, state, limit) {
   const lease = crypto.randomUUID();
@@ -53,10 +62,11 @@ export async function claimPublication(db, now = Date.now()) {
 
 export async function retryPublication(db, id, dispatchAt, now = Date.now()) {
   await query(db, `UPDATE submissions SET last_error = 'retry_publish',
+    updated = ?,
     next_at = ? + MIN(30, 1 << MIN(attempts, 5)) * ?,
     attempts = attempts + 1
     WHERE id = ? AND state = 'publish' AND publish_dispatch_at = ? AND last_error IS NULL`,
-  now, minute, id, dispatchAt).run();
+  now, now, minute, id, dispatchAt).run();
 }
 
 export async function dispatchPublications(env, now = Date.now()) {
@@ -108,10 +118,11 @@ async function advance(db, row, state, columns = {}, delay = 0) {
 }
 
 async function postpone(db, row, code) {
+  const now = Date.now();
   const backoff = Math.min(6 * 60, 5 * (2 ** Math.min(row.attempts, 7)));
   await query(db, `UPDATE submissions SET lease = NULL, leased_until = NULL,
-    next_at = ?, attempts = attempts + 1, last_error = ? WHERE id = ? AND lease = ?`,
-  Date.now() + backoff * minute, code, row.id, row.lease).run();
+    updated = ?, next_at = ?, attempts = attempts + 1, last_error = ? WHERE id = ? AND lease = ?`,
+  now, now + backoff * minute, code, row.id, row.lease).run();
 }
 
 async function feishu(env, endpoint, body) {
@@ -186,6 +197,46 @@ function withMcTag(tags, evidence) {
   return ['MC', ...tags].slice(0, 6);
 }
 
+function sanitizeCandidateTags(rawTags, { strictPublicText = false } = {}) {
+  const result = [];
+  const seen = new Set();
+  for (const tag of rawTags) {
+    if (typeof tag !== 'string') continue;
+    const cleaned = tag.replace(/\s+/g, ' ').trim();
+    if (!cleaned || cleaned.length > 20 || controlCharPattern.test(cleaned)) continue;
+    if (unsafePublicTextPattern.test(cleaned)) {
+      if (strictPublicText) throw new Error('invalid_public_text');
+      continue;
+    }
+    if (disallowedTags.has(cleaned) || seen.has(cleaned)) continue;
+    seen.add(cleaned);
+    result.push(cleaned);
+    if (result.length === 6) break;
+  }
+  return result;
+}
+
+function ensureMinTags(currentTags, { section, submittedTags = [], sourceTags = [], sourceKind = '' }) {
+  const candidates = [
+    ...currentTags,
+    ...submittedTags,
+    ...sourceTags,
+    ...(sourceKind === 'B站视频' ? ['视频'] : []),
+    ...(fallbackSectionTags[section] ?? ['火羽资料', '站内收录']),
+  ];
+  const merged = sanitizeCandidateTags(candidates, { strictPublicText: false });
+  if (currentTags.length >= minTags) return currentTags;
+  const result = [...currentTags];
+  const seen = new Set(result);
+  for (const tag of merged) {
+    if (seen.has(tag)) continue;
+    seen.add(tag);
+    result.push(tag);
+    if (result.length >= minTags) break;
+  }
+  return result;
+}
+
 export async function generateEntry(env, row) {
   const tags = existingTags(JSON.parse(row.tags));
   const { images, title, ...source } = await inspectSource(row.url, env);
@@ -218,13 +269,29 @@ export async function generateEntry(env, row) {
       (Object.hasOwn(fields, 'tags') && !Array.isArray(fields.tags))) {
     throw new Error('invalid_edit');
   }
-  if (fields.description === '') throw new Error('source_unavailable');
-  const candidateTags = Object.hasOwn(fields, 'tags') ? fields.tags : tags;
-  const entry = editedFields({ ...fields, tags: candidateTags });
-  entry.description = entry.description.replace(/\s+/g, ' ').trim();
+  const rawDescription = typeof fields.description === 'string'
+    ? fields.description.replace(/\s+/g, ' ').trim()
+    : fields.description;
+  if (rawDescription === '') throw new Error('source_unavailable');
+  const candidateTags = sanitizeCandidateTags(
+    Object.hasOwn(fields, 'tags') ? fields.tags : tags,
+    { strictPublicText: true },
+  );
+  const rawTooLong = typeof rawDescription === 'string' && rawDescription.length > 220;
+  if (rawTooLong) {
+    if (controlCharPattern.test(rawDescription)) throw new Error('invalid_field');
+    if (unsafePublicTextPattern.test(rawDescription)) throw new Error('invalid_public_text');
+  }
+  const entry = editedFields({
+    ...fields,
+    description: rawTooLong ? shortenExistingBrief(rawDescription) : rawDescription,
+    tags: candidateTags,
+  });
+  const initialDescription = rawTooLong ? rawDescription : entry.description;
 
-  if (!briefFits(entry.description)) {
-    const original = entry.description;
+  if (!briefFits(initialDescription)) {
+    const fallbackBrief = shortenExistingBrief(initialDescription);
+    let rewritten = '';
     try {
       const short = modelJson(await env.AI.run(textModel, {
         max_tokens: 120,
@@ -232,15 +299,17 @@ export async function generateEntry(env, row) {
         response_format: { type: 'json_object' },
         messages: [
           { role: 'system', content: `将简介压成一句自然中文，目标 18–30 字，绝不超过 ${briefLimit} 字。只留具体内容，删掉好坏评价和情绪套话，禁止添加事实。只返回包含 description 的 JSON。` },
-          { role: 'user', content: JSON.stringify({ description: original }) },
+          { role: 'user', content: JSON.stringify({ description: initialDescription.slice(0, 600) }) },
         ],
       }));
       const description = typeof short?.description === 'string' ? short.description.replace(/\s+/g, ' ').trim() : '';
-      if (briefFits(description)) entry.description = editedFields({ ...entry, description }).description;
+      if (briefFits(description) && ([...description].length >= briefMin || [...fallbackBrief].length < briefMin)) {
+        rewritten = editedFields({ ...entry, description }).description;
+      }
     } catch {
       // The first draft already passed public-text validation.
     }
-    if (!briefFits(entry.description)) entry.description = shortenExistingBrief(original);
+    entry.description = rewritten || fallbackBrief;
   } else if ([...entry.description].length < briefMin) {
     try {
       const expanded = modelJson(await env.AI.run(textModel, {
@@ -296,7 +365,7 @@ export async function generateEntry(env, row) {
         ],
       }));
       if (Array.isArray(supplemented?.tags)) {
-        const merged = editedTags([...entry.tags, ...supplemented.tags.filter((tag) => !disallowedTags.has(tag))].slice(0, 6));
+        const merged = editedTags(sanitizeCandidateTags([...entry.tags, ...supplemented.tags], { strictPublicText: false }));
         if (merged.length >= entry.tags.length) {
           entry.tags = withMcTag(merged, mcEvidence);
         }
@@ -306,7 +375,21 @@ export async function generateEntry(env, row) {
     }
   }
 
-  return editedFields(entry);
+  if (entry.tags.length < minTags) {
+    entry.tags = withMcTag(
+      ensureMinTags(entry.tags, {
+        section: entry.section,
+        submittedTags: tags,
+        sourceTags: Array.isArray(source.tags) ? source.tags : [],
+        sourceKind: source.kind ?? '',
+      }),
+      mcEvidence,
+    );
+  }
+
+  const finalized = editedFields(entry);
+  if (finalized.tags.length < minTags) throw new Error('invalid_tags');
+  return finalized;
 }
 
 export async function checkPublication(env, row) {
@@ -428,13 +511,15 @@ export function formatProgressMessage(row, now = Date.now()) {
   let stageLine;
   if (row.state === 'edit') {
     if (row.last_error) {
-      stageLine = `当前阶段：${editErrorReason(row.last_error)}（已重试 ${row.attempts} 次，下次重试：${beijingTime(row.next_at)}）`;
+      const persistentNote = row.attempts >= 6 ? '；多次重试未恢复，请检查原链接是否有效' : '';
+      stageLine = `当前阶段：${editErrorReason(row.last_error)}（已重试 ${row.attempts} 次，下次重试：${beijingTime(row.next_at)}${persistentNote}）`;
     } else {
       stageLine = '当前阶段：正在读取资源内容并生成目录简介';
     }
   } else if (row.state === 'publish') {
     if (row.last_error === 'retry_publish') {
-      stageLine = `当前阶段：发布失败，等待自动重试（下次尝试：${beijingTime(row.next_at)}）`;
+      const persistentNote = row.attempts >= 6 ? '；多次重试未恢复，请检查发布流水线' : '';
+      stageLine = `当前阶段：发布失败，等待自动重试（下次尝试：${beijingTime(row.next_at)}${persistentNote}）`;
     } else {
       stageLine = row.publish_dispatch_at
         ? `当前阶段：已进入 GitHub Actions 发布队列（认领时间：${beijingTime(row.publish_dispatch_at)}），正在测试与部署`
@@ -467,6 +552,11 @@ export async function reportProgress(env, now = Date.now()) {
         OR (
           state IN ('edit', 'publish', 'deploy')
           AND COALESCE(progress_reported_at, decided) <= ?
+          AND (
+            last_error IS NULL
+            OR progress_reported_at IS NULL
+            OR updated > progress_reported_at
+          )
         )
       )
     ORDER BY decided ASC

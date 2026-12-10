@@ -8,6 +8,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { createCipheriv, createHash, randomBytes } from 'node:crypto';
 import test from 'node:test';
 import worker from '../worker/index.mjs';
+import { editedTags } from '../worker/fields.mjs';
 import { formatProgressMessage, generateEntry, runJobs } from '../worker/jobs.mjs';
 import { approvalDecision, approvalForm, startApproval, definition } from '../bridge/server.mjs';
 import { cardCallback, handleCardAction, reviewCard, sendProgressMessage, sendReviewCard } from '../bridge/feishu-cards.mjs';
@@ -294,12 +295,15 @@ test('edited content preserves selected tags, supports pool and new tags, and va
   await assert.rejects(generateEntry(env, row), /invalid_edit/);
   env.AI.run = async () => ({ response: { ...modelFields, tags: ['https://example.org'] } });
   await assert.rejects(generateEntry(env, row), /invalid_public_text/);
-  env.AI.run = async () => ({ response: { ...modelFields, tags: ['1', '2', '3', '4', '5', '6', '7'] } });
-  await assert.rejects(generateEntry(env, row), /invalid_tags/);
+  assert.throws(() => editedTags(['1', '2', '3', '4', '5', '6', '7']), /invalid_tags/);
+  env.AI.run = async () => ({ response: { ...modelFields, tags: ['二创', '1', '2', '3', '4', '5', '6', '7', ''] } });
+  assert.deepEqual((await generateEntry(env, row)).tags, ['1', '2', '3', '4', '5', '6']);
   env.AI.run = async () => ({ response: { ...modelFields, description: '第一句。第二句。第三句。' } });
   assert.equal((await generateEntry(env, row)).description, '第一句。第二句。');
   env.AI.run = async () => ({ response: { ...modelFields, description: '演出记录'.repeat(12) } });
   assert.match((await generateEntry(env, row)).description, /^(?:演出记录){1,8}(?:演出)?…$/);
+  env.AI.run = async () => ({ response: { ...modelFields, description: '活动全流程记录与观众访谈整理，'.repeat(18) } });
+  assert((await generateEntry(env, row)).description.length <= 34);
   const long = '这份资料介绍演出筹备、现场流程和观众采访。正文附有节目单。最后收录了参与者的感受。';
   env.AI.run = async (_model, input) => {
     const context = JSON.parse(input.messages[1].content);
@@ -308,6 +312,12 @@ test('edited content preserves selected tags, supports pool and new tags, and va
     return { response: { description: '介绍演出筹备和现场流程，附观众采访与节目单。' } };
   };
   assert.equal((await generateEntry(env, row)).description, '介绍演出筹备和现场流程，附观众采访与节目单。');
+  env.AI.run = async (_model, input) => {
+    const context = JSON.parse(input.messages[1].content);
+    if (context.资源内容) return { response: { ...modelFields, description: long } };
+    return { response: { description: '演出介绍' } };
+  };
+  assert.equal((await generateEntry(env, row)).description, '这份资料介绍演出筹备、现场流程和观众采访。正文附有节目单。');
 });
 
 test('an approved Bilibili submission with a failed brief rewrite reaches the publish queue in one tick', async (t) => {
@@ -989,4 +999,96 @@ test('editorial rules enforce MC tag, enrich sparse tags/descriptions, and strip
   t.mock.method(globalThis, 'fetch', async () => new Response(nonMcText));
   const enriched = await generateEntry(sparseEnv, { ...proposed, title: '日常小短片', tags: '[]' });
   assert.deepEqual(enriched.tags, ['动画短片', '日常']);
+
+  const brokenTagEnv = {
+    AI: {
+      run: async (_model, input) => {
+        const parsed = JSON.parse(input.messages[1].content);
+        if (parsed.资源内容) {
+          return {
+            response: {
+              title: '普通同人短片',
+              section: '二创作品',
+              description: '火羽日常小短片，描绘夜晚休息前的轻松片段。',
+              tags: ['二创', '本人投稿'],
+            },
+          };
+        }
+        throw new Error('tag enrichment unavailable');
+      },
+    },
+  };
+  const fallbackEntry = await generateEntry(brokenTagEnv, { ...proposed, title: '日常小短片', tags: '[]' });
+  assert.deepEqual(fallbackEntry.tags, ['同人', '粉丝创作']);
+});
+
+test('repeated retry waits do not resend identical progress reports until a new attempt runs', async (t) => {
+  const { sql, env, request } = fixture();
+  env.APPROVAL_MODE = 'card';
+  env.PROGRESS_REPORTING = 'on';
+  let now = testTime;
+  t.mock.method(Date, 'now', () => now);
+  const progressReports = [];
+  env.AI = { run: async () => assert.fail('No generation while source fails') };
+  t.mock.method(globalThis, 'fetch', async (input, options) => {
+    const url = new URL(input);
+    if (url.href === env.FEISHU_BRIDGE_URL + '/progress') {
+      const payload = JSON.parse(options.body);
+      progressReports.push(payload);
+      return Response.json({ messageId: 'om_prog_' + progressReports.length });
+    }
+    return new Response(null, { status: 503 });
+  });
+
+  assert.equal((await request('/submit', proposed)).status, 202);
+  const id = sql.prepare('SELECT id FROM submissions').get().id;
+  sql.prepare("UPDATE submissions SET state='edit', decided=?, updated=?, next_at=0 WHERE id=?").run(now, now, id);
+
+  // Attempt 1 fails at t=0 -> next_at=t+5m; Attempt 2 fails at t=5m -> next_at=t+15m
+  await runJobs(env);
+  now += 5 * 60_000;
+  await runJobs(env);
+  assert.equal(progressReports.length, 0);
+
+  // At t=10m: first progress report fires (attempts=2, next_at=t+15m)
+  now += 5 * 60_000;
+  await runJobs(env);
+  assert.equal(progressReports.length, 1);
+  assert.match(progressReports[0].text, /已重试 2 次/);
+
+  // At t=15m: Attempt 3 fails -> next_at=t+35m (20m backoff). Still within 10m of report 1.
+  now += 5 * 60_000;
+  await runJobs(env);
+  assert.equal(progressReports.length, 1);
+
+  // At t=20m: 10m elapsed and updated > progress_reported_at -> report 2 fires (attempts=3)
+  now += 5 * 60_000;
+  await runJobs(env);
+  assert.equal(progressReports.length, 2);
+  assert.match(progressReports[1].text, /已重试 3 次/);
+
+  // At t=30m: still waiting for t=35m retry (updated <= progress_reported_at) -> NO duplicate report
+  now += 10 * 60_000;
+  await runJobs(env);
+  assert.equal(progressReports.length, 2);
+
+  // At t=35m: Attempt 4 fails -> next_at=t+75m (40m backoff); report 3 fires once at t=35m
+  now += 5 * 60_000;
+  await runJobs(env);
+  assert.equal(progressReports.length, 3);
+  assert.match(progressReports[2].text, /已重试 4 次/);
+
+  // During the entire 40m wait (t=45m, t=55m, t=65m), no duplicate report is sent
+  for (let i = 0; i < 3; i++) {
+    now += 10 * 60_000;
+    await runJobs(env);
+  }
+  assert.equal(progressReports.length, 3);
+
+  // Persistent failure (>=6 attempts) includes manual inspection hint
+  const persistentMsg = formatProgressMessage(
+    { ...sql.prepare('SELECT * FROM submissions WHERE id=?').get(id), attempts: 6 },
+    now,
+  );
+  assert.match(persistentMsg, /多次重试未恢复，请检查原链接是否有效/);
 });
