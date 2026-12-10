@@ -7,9 +7,10 @@ const day = 1440 * minute;
 const leaseLength = 150_000;
 const dispatchWindow = 25 * minute;
 const cardDeliveryWindow = 50 * minute;
-const progressInterval = 5 * minute;
+const progressInterval = 10 * minute;
 const textModel = '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
 const sentenceSegmenter = new Intl.Segmenter('zh', { granularity: 'sentence' });
+const wordSegmenter = new Intl.Segmenter('zh', { granularity: 'word' });
 const beijingFormatter = new Intl.DateTimeFormat('sv-SE', {
   timeZone: 'Asia/Shanghai',
   year: 'numeric',
@@ -161,6 +162,25 @@ function briefFits(text) {
   return length > 0 && length <= briefLimit && [...sentenceSegmenter.segment(text)].length <= 2;
 }
 
+function shortenExistingBrief(text) {
+  const sentences = [...sentenceSegmenter.segment(text)].slice(0, 2);
+  const firstTwo = sentences.map(({ segment }) => segment).join('').trim();
+  if (briefFits(firstTwo)) return firstTwo;
+  const first = sentences[0].segment.trim();
+  if (briefFits(first) && [...first].length >= briefMin) return first;
+
+  const prefix = [...firstTwo].slice(0, briefLimit - 1).join('');
+  const clause = prefix.match(/^(.+)[，、；：,;:]/u)?.[1].trimEnd();
+  if (clause && [...clause].length >= briefMin) return clause + '。';
+
+  let words = '';
+  for (const { segment } of wordSegmenter.segment(firstTwo)) {
+    if ([...words, ...segment].length >= briefLimit) break;
+    words += segment;
+  }
+  return ([...words].length >= briefMin ? words : prefix).trimEnd() + '…';
+}
+
 function withMcTag(tags, evidence) {
   if (!mcPattern.test(evidence) || tags.includes('MC')) return tags;
   return ['MC', ...tags].slice(0, 6);
@@ -204,18 +224,23 @@ export async function generateEntry(env, row) {
   entry.description = entry.description.replace(/\s+/g, ' ').trim();
 
   if (!briefFits(entry.description)) {
-    const short = modelJson(await env.AI.run(textModel, {
-      max_tokens: 120,
-      temperature: 0.1,
-      response_format: { type: 'json_object' },
-      messages: [
-        { role: 'system', content: `将简介压成一句自然中文，目标 18–30 字，绝不超过 ${briefLimit} 字。只留具体内容，删掉好坏评价和情绪套话，禁止添加事实。只返回包含 description 的 JSON。` },
-        { role: 'user', content: JSON.stringify({ description: entry.description }) },
-      ],
-    }));
-    const description = typeof short?.description === 'string' ? short.description.replace(/\s+/g, ' ').trim() : '';
-    if (!briefFits(description)) throw new Error('brief_invalid');
-    entry.description = editedFields({ ...entry, description }).description;
+    const original = entry.description;
+    try {
+      const short = modelJson(await env.AI.run(textModel, {
+        max_tokens: 120,
+        temperature: 0.1,
+        response_format: { type: 'json_object' },
+        messages: [
+          { role: 'system', content: `将简介压成一句自然中文，目标 18–30 字，绝不超过 ${briefLimit} 字。只留具体内容，删掉好坏评价和情绪套话，禁止添加事实。只返回包含 description 的 JSON。` },
+          { role: 'user', content: JSON.stringify({ description: original }) },
+        ],
+      }));
+      const description = typeof short?.description === 'string' ? short.description.replace(/\s+/g, ' ').trim() : '';
+      if (briefFits(description)) entry.description = editedFields({ ...entry, description }).description;
+    } catch {
+      // The first draft already passed public-text validation.
+    }
+    if (!briefFits(entry.description)) entry.description = shortenExistingBrief(original);
   } else if ([...entry.description].length < briefMin) {
     try {
       const expanded = modelJson(await env.AI.run(textModel, {
@@ -392,7 +417,6 @@ export function formatProgressMessage(row, now = Date.now()) {
       `资源名称：${title}`,
       `所属分区：${section}`,
       ...(edited?.description ? [`收录简介：${edited.description}`] : []),
-      `资源链接：${row.url}`,
       `审批时间：${beijingTime(row.decided)}`,
       `上线时间：${beijingTime(publishedAt)}`,
       `总耗时：${elapsedText(row.decided, publishedAt)}`,
@@ -424,7 +448,6 @@ export function formatProgressMessage(row, now = Date.now()) {
     '【火市・技术科｜发布进度汇报】',
     `资源名称：${title}`,
     `所属分区：${section}`,
-    `资源链接：${row.url}`,
     stageLine,
     ...(edited?.description ? [`已生成简介：${edited.description}`] : []),
     `审批时间：${beijingTime(row.decided)}（已耗时 ${elapsedText(row.decided, now)}）`,
@@ -443,7 +466,7 @@ export async function reportProgress(env, now = Date.now()) {
         state = 'published'
         OR (
           state IN ('edit', 'publish', 'deploy')
-          AND (progress_reported_at IS NULL OR progress_reported_at <= ?)
+          AND COALESCE(progress_reported_at, decided) <= ?
         )
       )
     ORDER BY decided ASC

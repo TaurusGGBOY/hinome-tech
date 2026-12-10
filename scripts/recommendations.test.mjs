@@ -297,9 +297,9 @@ test('edited content preserves selected tags, supports pool and new tags, and va
   env.AI.run = async () => ({ response: { ...modelFields, tags: ['1', '2', '3', '4', '5', '6', '7'] } });
   await assert.rejects(generateEntry(env, row), /invalid_tags/);
   env.AI.run = async () => ({ response: { ...modelFields, description: '第一句。第二句。第三句。' } });
-  await assert.rejects(generateEntry(env, row), /brief_invalid/);
+  assert.equal((await generateEntry(env, row)).description, '第一句。第二句。');
   env.AI.run = async () => ({ response: { ...modelFields, description: '演出记录'.repeat(12) } });
-  await assert.rejects(generateEntry(env, row), /brief_invalid/);
+  assert.match((await generateEntry(env, row)).description, /^(?:演出记录){1,8}(?:演出)?…$/);
   const long = '这份资料介绍演出筹备、现场流程和观众采访。正文附有节目单。最后收录了参与者的感受。';
   env.AI.run = async (_model, input) => {
     const context = JSON.parse(input.messages[1].content);
@@ -308,6 +308,34 @@ test('edited content preserves selected tags, supports pool and new tags, and va
     return { response: { description: '介绍演出筹备和现场流程，附观众采访与节目单。' } };
   };
   assert.equal((await generateEntry(env, row)).description, '介绍演出筹备和现场流程，附观众采访与节目单。');
+});
+
+test('an approved Bilibili submission with a failed brief rewrite reaches the publish queue in one tick', async (t) => {
+  const { env, request, sql } = fixture();
+  const firstClause = '火羽粉丝服成员展示自己在我的世界搭建的奖杯';
+  const long = firstClause + '，并用近景展示每座奖杯的装饰、底座和周围的场地。';
+  const calls = [];
+  env.AI = { run: async (_model, input) => {
+    const context = JSON.parse(input.messages[1].content);
+    calls.push(context);
+    if (context.资源内容) return { response: { ...modelFields, description: long } };
+    assert.equal(context.description, long);
+    throw new Error('rewrite unavailable');
+  } };
+  t.mock.method(globalThis, 'fetch', async (input) => {
+    assert.equal(new URL(input).pathname, '/sources/bilibili');
+    return Response.json({ title: '奖杯展示', subtitles: long });
+  });
+  const url = 'https://www.bilibili.com/video/BV1TvyZz6ERq';
+  assert.equal((await request('/submit', { ...proposed, url })).status, 202);
+  sql.exec("UPDATE submissions SET state = 'edit', next_at = 0");
+  await runJobs(env);
+  const row = sql.prepare('SELECT state, edited, attempts, last_error FROM submissions').get();
+  assert.equal(calls.length, 2);
+  assert.equal(row.state, 'publish');
+  assert.equal(row.attempts, 0);
+  assert.equal(row.last_error, null);
+  assert.equal(JSON.parse(row.edited).description, firstClause + '。');
 });
 
 test('an unverified source stays in editing without a model call', async (t) => {
@@ -685,7 +713,7 @@ test('empty placeholder video tag does not block readable webpage content', asyn
   assert(registeredSelectors.some((selector) => selector.includes('video[src], video source[src]')));
 });
 
-test('post-approval progress reports every 5 minutes until published, skipping test and rejected items', async (t) => {
+test('pending reports start after ten minutes and omit the source link, with completion sent on the next tick', async (t) => {
   const { sql, env, request } = fixture();
   env.APPROVAL_MODE = 'card';
   env.PROGRESS_REPORTING = 'on';
@@ -731,34 +759,36 @@ test('post-approval progress reports every 5 minutes until published, skipping t
   sql.prepare("UPDATE submissions SET state='edit', decided=?, updated=?, next_at=0 WHERE id IN (?, ?)").run(now, now, liveId, testId);
   sql.prepare("UPDATE submissions SET state='rejected', decided=?, updated=? WHERE id=?").run(now, now, rejId);
 
-  // First tick: edit fails (source_unavailable), sends initial progress report for liveId only
+  await runJobs(env);
+  assert.equal(progressReports.length, 0);
+  now += 9 * 60_000;
+  await runJobs(env);
+  assert.equal(progressReports.length, 0);
+
+  now += 60_000;
   await runJobs(env);
   assert.equal(progressReports.length, 1);
   assert.equal(progressReports[0].id, liveId);
   assert.match(progressReports[0].text, /读取来源内容失败/);
 
-  // Within 4 minutes: should NOT send another report
-  now += 3 * 60_000;
+  now += 9 * 60_000;
   await runJobs(env);
   assert.equal(progressReports.length, 1);
 
-  // At +5 minutes: source now succeeds -> state becomes publish, sends report in publish state
-  now += 2 * 60_000;
+  now += 60_000;
   sourceOk = true;
   sql.prepare('UPDATE submissions SET next_at=0 WHERE id=?').run(liveId);
   await runJobs(env);
   assert.equal(progressReports.length, 2);
   assert.match(progressReports[1].text, /等待 GitHub Actions 发布队列认领/);
 
-  // Another +5 minutes after claim: reports dispatched state
-  now += 5 * 60_000;
+  now += 10 * 60_000;
   sql.prepare('UPDATE submissions SET publish_dispatch_at=? WHERE id=?').run(now - 60_000, liveId);
   await runJobs(env);
   assert.equal(progressReports.length, 3);
   assert.match(progressReports[2].text, /已进入 GitHub Actions 发布队列/);
 
-  // Another +5 minutes in deploy state: reports deploy waiting confirmation
-  now += 5 * 60_000;
+  now += 10 * 60_000;
   sql.prepare("UPDATE submissions SET state='deploy', next_at=? WHERE id=?").run(now + 60_000, liveId);
   await runJobs(env);
   assert.equal(progressReports.length, 4);
@@ -771,6 +801,8 @@ test('post-approval progress reports every 5 minutes until published, skipping t
   await runJobs(env);
   assert.equal(progressReports.length, 5);
   assert.match(progressReports[4].text, /发布完成/);
+  assert.match(progressReports[4].text, /https:\/\/hinome-tech\.pages\.dev\//);
+  assert(progressReports.every(({ text }) => !text.includes(proposed.url)));
   assert.equal(sql.prepare('SELECT progress_done FROM submissions WHERE id=?').get(liveId).progress_done, 1);
 
   // Subsequent ticks send nothing
@@ -821,7 +853,7 @@ test('failed publication retries the same claim before later approvals, then dis
   assert.equal((await request('/submit', { ...proposed, url: proposed.url + '/second' })).status, 202);
   const firstId = sql.prepare('SELECT id FROM submissions WHERE url=?').get(proposed.url).id;
   const secondId = sql.prepare('SELECT id FROM submissions WHERE url=?').get(proposed.url + '/second').id;
-  sql.prepare("UPDATE submissions SET state='edit', decided=?, updated=?, next_at=0 WHERE id=?").run(now - 1000, now - 1000, firstId);
+  sql.prepare("UPDATE submissions SET state='edit', decided=?, updated=?, next_at=0 WHERE id=?").run(now - 10 * 60_000, now, firstId);
   sql.prepare("UPDATE submissions SET state='publish', edited=?, decided=?, updated=?, next_at=0 WHERE id=?").run(JSON.stringify(edit), now, now, secondId);
 
   const payload = (id, at) => ({
