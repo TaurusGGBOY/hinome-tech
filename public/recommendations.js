@@ -217,5 +217,17 @@ window.HINOME_RECOMMENDATIONS = [
       "音乐",
       "MV"
     ]
+  },
+  {
+    "id": "0da8b682-27c6-4b2f-85d5-df8e9f4e1cb3",
+    "url": "https://www.bilibili.com/video/BV16GxM64Etd/?spm_id_from=333.1387.collection.video_card.click&vd_source=8e800b5835b809606a69b1ca7fd6a378",
+    "title": "【火羽ひのめ_印象MV】追光——无人回应的日子，她也没有离开",
+    "section": "二创作品",
+    "description": "该视频是一部由火羽ひのめ创作的印象MV。",
+    "tags": [
+      "音乐",
+      "视频",
+      "MV"
+    ]
   }
 ];
