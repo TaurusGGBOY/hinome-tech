@@ -9,6 +9,7 @@ import { createCipheriv, createHash, randomBytes } from 'node:crypto';
 import test from 'node:test';
 import worker from '../worker/index.mjs';
 import { editedTags } from '../worker/fields.mjs';
+import { inspectSource } from '../worker/source-content.mjs';
 import { formatProgressMessage, generateEntry, runJobs } from '../worker/jobs.mjs';
 import { approvalDecision, approvalForm, startApproval, definition } from '../bridge/server.mjs';
 import { cardCallback, handleCardAction, reviewCard, sendProgressMessage, sendReviewCard } from '../bridge/feishu-cards.mjs';
@@ -705,6 +706,19 @@ test('sendProgressMessage posts text to chat_id and validates inputs', async () 
 
   await assert.rejects(sendProgressMessage(async () => assert.fail(), 'bad_chat', { id, key, text: 'ok' }), /Invalid progress/);
   await assert.rejects(sendProgressMessage(async () => assert.fail(), 'oc_test_channel_01', { id, key, text: '   ' }), /Invalid progress/);
+});
+
+test('a shared mobile Bilibili opus resolves to the public desktop article', async (t) => {
+  const article = 'Minecraft Java 服务器加入方式和参加条件。'.repeat(5);
+  const urls = [];
+  t.mock.method(globalThis, 'fetch', async url => {
+    urls.push(url.href);
+    if (url.host === 'b23.tv') return Response.redirect('https://m.bilibili.com/opus/123456789?share=1');
+    return new Response(article, { headers: { 'Content-Type': 'text/plain' } });
+  });
+  const source = await inspectSource('https://b23.tv/article', {});
+  assert.equal(source.text, article);
+  assert.deepEqual(urls, ['https://b23.tv/article', 'https://www.bilibili.com/opus/123456789']);
 });
 
 test('empty placeholder video tag does not block readable webpage content', async (t) => {

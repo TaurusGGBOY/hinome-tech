@@ -105,7 +105,7 @@ async function bilibiliContent(url, env) {
   };
 }
 
-async function webpageContent(response) {
+async function webpageContent(response, paragraphs = 'article p, main p, [role="main"] p, article li, main li, [role="main"] li') {
   const type = contentType(response);
   if (type.startsWith('image/')) return { kind: '图片', images: [await imageOf(response)] };
   if (type !== 'text/html' && type !== 'text/plain') {
@@ -127,7 +127,7 @@ async function webpageContent(response) {
       .on('header, nav, aside, footer, form, script, style, noscript, [hidden], [aria-hidden="true"]', {
         element(node) { node.remove(); },
       })
-      .on('article p, main p, [role="main"] p, article li, main li, [role="main"] li', {
+      .on(paragraphs, {
         text(node) {
           if (text.length < textLimit) text += node.text + (node.lastInTextNode ? ' ' : '');
         },
@@ -146,6 +146,11 @@ export async function inspectSource(value, env) {
     for (let attempt = 0; attempt < 4; attempt++) {
       if ((url.hostname === 'bilibili.com' || url.hostname.endsWith('.bilibili.com')) &&
           url.pathname.startsWith('/video/')) return await bilibiliContent(url, env);
+      if (['m.bilibili.com', 'www.bilibili.com', 'bilibili.com'].includes(url.hostname) &&
+          /^\/opus\/\d+\/?$/.test(url.pathname)) {
+        const article = new URL(url.pathname, 'https://www.bilibili.com');
+        return await webpageContent(await download(article, bilibiliHeaders), '.opus-module-content p');
+      }
       if (/(^|\.)(youtube\.com|youtu\.be|douyin\.com|tiktok\.com|bilibili\.com)$/.test(url.hostname) &&
           !url.pathname.startsWith('/read/')) throw new Error('source_unavailable');
       const response = await download(url);
