@@ -194,5 +194,17 @@ window.HINOME_RECOMMENDATIONS = [
       "动画短片",
       "同人"
     ]
+  },
+  {
+    "id": "a466bf75-fd46-44f2-a960-391004682042",
+    "url": "https://www.bilibili.com/video/BV1rS4A6SEkJ/?spm_id_from=333.1387.collection.video_card.click&vd_source=8e800b5835b809606a69b1ca7fd6a378",
+    "title": "【火羽ひのめ】大小姐的魔术之心❤️",
+    "section": "二创作品",
+    "description": "火羽ひのめ的一张人物设定图，展示了大小姐的魔术之心主题的插图和设定。",
+    "tags": [
+      "同人",
+      "人物设定",
+      "设定图"
+    ]
   }
 ];
