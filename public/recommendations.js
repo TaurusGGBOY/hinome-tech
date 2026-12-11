@@ -182,5 +182,17 @@ window.HINOME_RECOMMENDATIONS = [
       "同人",
       "MC"
     ]
+  },
+  {
+    "id": "c5fd440c-60b7-4085-bfde-0fccde197bf7",
+    "url": "https://www.bilibili.com/video/BV1bExa66E2Y/?spm_id_from=333.1387.collection.video_card.click&vd_source=8e800b5835b809606a69b1ca7fd6a378",
+    "title": "【火羽ひのめ】大小姐的心跳不止❤️",
+    "section": "二创作品",
+    "description": "该资源为火羽ひのめ的一部二创作品，图中有多张动漫风格的截图。",
+    "tags": [
+      "音乐",
+      "动画短片",
+      "同人"
+    ]
   }
 ];
