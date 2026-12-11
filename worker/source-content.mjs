@@ -71,17 +71,22 @@ async function bilibiliFrames(sprites) {
   return images.flatMap((image) => image.status === 'fulfilled' ? [image.value] : []);
 }
 
-async function bilibiliContent(url, env) {
-  const video = /^\/video\/(BV[a-z0-9]+)\/?$/i.exec(url.pathname);
-  if (!video || !env.FEISHU_BRIDGE_URL || !env.FEISHU_BRIDGE_TOKEN) throw new Error('source_unavailable');
-  const page = Number(url.searchParams.get('p') ?? 1);
-  const response = await fetch(new URL('/sources/bilibili', env.FEISHU_BRIDGE_URL), {
+function fetchBilibiliSource(env, endpoint, params) {
+  if (!env.FEISHU_BRIDGE_URL || !env.FEISHU_BRIDGE_TOKEN) throw new Error('source_unavailable');
+  return fetch(new URL(endpoint, env.FEISHU_BRIDGE_URL), {
     method: 'POST',
     headers: { Authorization: 'Bearer ' + env.FEISHU_BRIDGE_TOKEN, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ bvid: video[1], page }),
+    body: JSON.stringify(params),
     redirect: 'manual',
     signal: AbortSignal.timeout(21_000),
   });
+}
+
+async function bilibiliContent(url, env) {
+  const video = /^\/video\/(BV[a-z0-9]+)\/?$/i.exec(url.pathname);
+  if (!video) throw new Error('source_unavailable');
+  const page = Number(url.searchParams.get('p') ?? 1);
+  const response = await fetchBilibiliSource(env, '/sources/bilibili', { bvid: video[1], page });
   const source = JSON.parse(new TextDecoder().decode(await readBytes(response, 64 * 1024)));
   const images = await bilibiliFrames(source.sprites ?? []);
   const subtitles = textOf(source.subtitles ?? '');
@@ -146,10 +151,13 @@ export async function inspectSource(value, env) {
     for (let attempt = 0; attempt < 4; attempt++) {
       if ((url.hostname === 'bilibili.com' || url.hostname.endsWith('.bilibili.com')) &&
           url.pathname.startsWith('/video/')) return await bilibiliContent(url, env);
-      if (['m.bilibili.com', 'www.bilibili.com', 'bilibili.com'].includes(url.hostname) &&
-          /^\/opus\/\d+\/?$/.test(url.pathname)) {
-        const article = new URL(url.pathname, 'https://www.bilibili.com');
-        return await webpageContent(await download(article, bilibiliHeaders), '.opus-module-content p');
+      const opus = url.hostname === 't.bilibili.com'
+        ? /^\/(\d{1,20})\/?$/.exec(url.pathname)
+        : ['m.bilibili.com', 'www.bilibili.com', 'bilibili.com'].includes(url.hostname) &&
+          /^\/opus\/(\d{1,20})\/?$/.exec(url.pathname);
+      if (opus) {
+        const article = await fetchBilibiliSource(env, '/sources/bilibili-article', { id: opus[1] });
+        return await webpageContent(article, '.opus-module-content p, .opus-module-content .opus-pic-view__caption');
       }
       if (/(^|\.)(youtube\.com|youtu\.be|douyin\.com|tiktok\.com|bilibili\.com)$/.test(url.hostname) &&
           !url.pathname.startsWith('/read/')) throw new Error('source_unavailable');

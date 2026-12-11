@@ -13,7 +13,7 @@ import { inspectSource } from '../worker/source-content.mjs';
 import { formatProgressMessage, generateEntry, runJobs } from '../worker/jobs.mjs';
 import { approvalDecision, approvalForm, startApproval, definition } from '../bridge/server.mjs';
 import { cardCallback, handleCardAction, reviewCard, sendProgressMessage, sendReviewCard } from '../bridge/feishu-cards.mjs';
-import { bilibiliSource } from '../bridge/bilibili.mjs';
+import { bilibiliArticle, bilibiliSource } from '../bridge/bilibili.mjs';
 
 const origin = 'https://hinome-tech.pages.dev';
 const testTime = 1_800_000_000_000;
@@ -708,17 +708,36 @@ test('sendProgressMessage posts text to chat_id and validates inputs', async () 
   await assert.rejects(sendProgressMessage(async () => assert.fail(), 'oc_test_channel_01', { id, key, text: '   ' }), /Invalid progress/);
 });
 
-test('a shared mobile Bilibili opus resolves to the public desktop article', async (t) => {
-  const article = 'Minecraft Java 服务器加入方式和参加条件。'.repeat(5);
-  const urls = [];
-  t.mock.method(globalThis, 'fetch', async url => {
-    urls.push(url.href);
+test('shared, desktop and dynamic Bilibili articles use the authenticated article fetcher', async (t) => {
+  const text = 'Minecraft Java 服务器加入方式和参加条件。'.repeat(5);
+  const env = { FEISHU_BRIDGE_URL: 'https://bridge.example.org', FEISHU_BRIDGE_TOKEN: 'fixture' };
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
     if (url.host === 'b23.tv') return Response.redirect('https://m.bilibili.com/opus/123456789?share=1');
-    return new Response(article, { headers: { 'Content-Type': 'text/plain' } });
+    assert.equal(url.href, 'https://bridge.example.org/sources/bilibili-article');
+    assert.equal(options.headers.Authorization, 'Bearer fixture');
+    assert.deepEqual(JSON.parse(options.body), { id: '123456789' });
+    return new Response(text, { headers: { 'Content-Type': 'text/plain' } });
   });
-  const source = await inspectSource('https://b23.tv/article', {});
-  assert.equal(source.text, article);
-  assert.deepEqual(urls, ['https://b23.tv/article', 'https://www.bilibili.com/opus/123456789']);
+  for (const url of ['https://b23.tv/article', 'https://www.bilibili.com/opus/123456789', 'https://t.bilibili.com/123456789']) {
+    assert.equal((await inspectSource(url, env)).text, text);
+  }
+});
+
+test('article fetch accepts only a numeric opus ID and bounded successful HTML', async (t) => {
+  const html = '<div class="opus-module-content"><p>图文</p></div>';
+  const fetch = t.mock.method(globalThis, 'fetch', async (url, options) => {
+    assert.equal(url, 'https://www.bilibili.com/opus/1280392586371006484');
+    assert.equal(options.redirect, 'error');
+    return new Response(html, { headers: { 'Content-Type': 'text/html; charset=utf-8' } });
+  });
+  const id = '1280392586371006484';
+  await assert.rejects(bilibiliArticle({ id: 'https://example.org' }));
+  assert.equal(fetch.mock.callCount(), 0);
+  assert.equal((await bilibiliArticle({ id })).toString(), html);
+  fetch.mock.mockImplementationOnce(async () => new Response('unavailable', { status: 412 }));
+  await assert.rejects(bilibiliArticle({ id }));
+  fetch.mock.mockImplementationOnce(async () => new Response('a'.repeat(768 * 1024 + 1), { headers: { 'Content-Type': 'text/html' } }));
+  await assert.rejects(bilibiliArticle({ id }));
 });
 
 test('empty placeholder video tag does not block readable webpage content', async (t) => {

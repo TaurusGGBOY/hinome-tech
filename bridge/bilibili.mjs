@@ -1,5 +1,26 @@
 const headers = { Referer: 'https://www.bilibili.com/', 'User-Agent': 'Mozilla/5.0' };
 
+export async function bilibiliArticle({ id }) {
+  if (typeof id !== 'string' || !/^\d{1,20}$/.test(id)) throw new Error('Invalid Bilibili article ID');
+  const res = await fetch('https://www.bilibili.com/opus/' + id, {
+    headers, redirect: 'error', signal: AbortSignal.timeout(8000),
+  });
+  const limit = 768 * 1024;
+  if (!res.ok || !res.body || res.headers.get('content-type')?.split(';')[0] !== 'text/html' ||
+      Number(res.headers.get('content-length')) > limit) {
+    await res.body?.cancel();
+    throw new Error('Bilibili article unavailable');
+  }
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of res.body) {
+    size += chunk.length;
+    if (size > limit) throw new Error('Bilibili article too large');
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks);
+}
+
 async function readJson(url) {
   const response = await fetch(url, { headers, redirect: 'error', signal: AbortSignal.timeout(6500) });
   if (!response.ok || Number(response.headers.get('Content-Length')) > 1024 * 1024) {
