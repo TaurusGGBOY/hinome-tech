@@ -526,6 +526,32 @@ test('Feishu callbacks require a fresh platform signature and the configured rev
   assert.equal(cardCallback(handshake.body, {}, { ...config, verificationToken: 'wrong' }, testTime), null);
 });
 
+test('public Feishu callback commits once and returns the updated original card', async (t) => {
+  t.mock.method(Date, 'now', () => testTime);
+  const { env, request, sql } = fixture();
+  const config = { owner, appId: 'cli_fixture', encryptKey: 'test-encryption', verificationToken: 'test-verify' };
+  Object.assign(env, { AI: {}, APPROVAL_MODE: 'card', FEISHU_CALLBACK_ENCRYPT_KEY: config.encryptKey,
+    FEISHU_CALLBACK_VERIFICATION_TOKEN: config.verificationToken, FEISHU_APP_ID: config.appId, FEISHU_OWNER_OPEN_ID: owner });
+  assert.equal((await request('/submit', proposed)).status, 202);
+  const { id } = sql.prepare('SELECT id FROM submissions').get();
+  const key = crypto.randomUUID();
+  sql.prepare("UPDATE submissions SET state='review', card_key=?, card_issued_at=? WHERE id=?").run(key, testTime, id);
+  const signed = encryptedCallback({ schema: '2.0',
+    header: { event_id: 'fixture-event-approve', event_type: 'card.action.trigger', app_id: config.appId, token: config.verificationToken },
+    event: { operator: { open_id: owner }, context: { open_message_id: 'om_fixture_card' },
+      action: { value: { kind: 'hinome-tech-review', intent: 'approve', rev: 0, key, id } } } }, config);
+  const post = headers => worker.fetch(new Request('https://fixture.example/feishu/card-callback',
+    { method: 'POST', headers, body: signed.body }), env, {});
+  assert.equal((await post({})).status, 403);
+  for (let n = 0; n < 2; n++) {
+    const result = await (await post(signed.headers)).json();
+    assert.equal(result.toast.content, '已同意');
+    assert.equal(result.card.type, 'raw');
+    assert.match(JSON.stringify(result.card.data), /已同意/);
+  }
+  assert.equal(sql.prepare('SELECT card_rev FROM submissions').get().card_rev, 1);
+});
+
 test('the same review card has exactly three named actions and the opinion form needs confirmation', async () => {
   const row = { ...proposed, id: crypto.randomUUID(), key: crypto.randomUUID(), rev: 0, test: true };
   const main = reviewCard({ ...row, view: 'main' });

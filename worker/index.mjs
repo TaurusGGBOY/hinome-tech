@@ -1,3 +1,5 @@
+import { Buffer } from 'node:buffer';
+import { cardCallback, handleCardAction } from '../bridge/feishu-cards.mjs';
 import { editedFields, linkKey, receiptPattern, submission } from './fields.mjs';
 import { checkPublication, claimPublication, dispatchPublications, refreshReviewCard, retryPublication, runJobs } from './jobs.mjs';
 import { applyCardAction } from './card-review.mjs';
@@ -16,8 +18,8 @@ function error(status, message) {
   return [status, { message }];
 }
 
-async function readJson(request) {
-  if (!request.body || request.headers.get('Content-Type')?.split(';')[0] !== 'application/json') {
+async function readBody(request, limit) {
+  if (!request.body) {
     throw new Error('invalid_body');
   }
   const chunks = [];
@@ -27,7 +29,7 @@ async function readJson(request) {
     const { value, done } = await reader.read();
     if (done) break;
     size += value.byteLength;
-    if (size > 8192) {
+    if (size > limit) {
       await reader.cancel();
       throw new Error('invalid_body');
     }
@@ -39,6 +41,12 @@ async function readJson(request) {
     body.set(chunk, offset);
     offset += chunk.length;
   }
+  return body;
+}
+
+async function readJson(request) {
+  if (request.headers.get('Content-Type')?.split(';')[0] !== 'application/json') throw new Error('invalid_body');
+  const body = await readBody(request, 8192);
   const data = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(body));
   if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('invalid_body');
   return data;
@@ -142,6 +150,20 @@ async function publishedUpdates(db, request) {
 
 async function handle(request, env, ctx) {
   const path = new URL(request.url).pathname;
+  if (path === '/feishu/card-callback' && request.method === 'POST') {
+    let raw;
+    try {
+      raw = Buffer.from(await readBody(request, 32768));
+    } catch {
+      return error(400, 'Invalid callback body');
+    }
+    const action = cardCallback(raw, Object.fromEntries(request.headers), {
+      encryptKey: env.FEISHU_CALLBACK_ENCRYPT_KEY, verificationToken: env.FEISHU_CALLBACK_VERIFICATION_TOKEN,
+      appId: env.FEISHU_APP_ID, owner: env.FEISHU_OWNER_OPEN_ID,
+    }, Date.now(), reason => console.warn('Card callback rejected:', reason));
+    if (!action) return error(403, 'Invalid callback');
+    return [200, await handleCardAction(action, verified => applyCardAction(env.DB, verified))];
+  }
   if (path === '/internal/card-action' && request.method === 'POST') {
     if (!equal(request.headers.get('Authorization'), env.FEISHU_BRIDGE_TOKEN && 'Bearer ' + env.FEISHU_BRIDGE_TOKEN)) {
       return error(401, 'Unauthorized');

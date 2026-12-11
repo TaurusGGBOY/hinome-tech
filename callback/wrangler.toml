@@ -1,0 +1,7 @@
+name = "hinome-tech-callback"
+pages_build_output_dir = "./site"
+compatibility_date = "2026-11-22"
+
+[[services]]
+binding = "RECOMMENDATIONS"
+service = "hinome-tech-recommendations"
