@@ -1,16 +1,6 @@
 (() => {
-  let api;
   async function request(path, body) {
-    if (!api) {
-      api = fetch('recommend-config.json', { signal: AbortSignal.timeout(8_000) })
-        .then((response) => response.json())
-        .then((config) => config.api)
-        .catch((error) => {
-          api = undefined;
-          throw error;
-        });
-    }
-    const response = await fetch(new URL(path, await api), {
+    const response = await fetch(path, {
       ...(body && {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },

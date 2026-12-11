@@ -365,25 +365,23 @@ async function main() {
         );
       }
       const recommendation = page.getByRole('dialog', { name: '提交推荐' });
-      const endpoint = 'https://hinome-tech-recommendations.gaoguobin12.workers.dev';
-      await page.route(endpoint + '/**', async (route) => {
-        const apiRequest = route.request();
-        const pathname = new URL(apiRequest.url()).pathname;
-        const data = {
-          '/config': { accepting: true },
-          '/submit': { accepted: true },
-        }[pathname];
-        assert(data, 'Unexpected recommendation request');
-        if (apiRequest.method() === 'POST') {
-          const submission = apiRequest.postDataJSON();
-          assert.deepEqual(Object.keys(submission).sort(), ['description', 'section', 'tags', 'title', 'url']);
-          assert.deepEqual(submission.tags, ['直播数据']);
-        }
-        await route.fulfill({
-          status: 200,
-          headers: { 'Access-Control-Allow-Origin': '*' },
-          json: data,
+      if (server) {
+        await page.route(new URL('/config', url).href, route =>
+          route.fulfill({ json: { accepting: true } }));
+      } else if (name === 'desktop') {
+        // Exercise the deployed submission route without creating a real recommendation.
+        const invalid = await page.request.post(new URL('/submit', url).href, {
+          headers: { Origin: new URL(url).origin },
+          data: {},
         });
+        assert.equal(invalid.status(), 400);
+        assert.match((await invalid.json()).message, /请核对表单内容/);
+      }
+      await page.route(new URL('/submit', url).href, async route => {
+        const submission = route.request().postDataJSON();
+        assert.deepEqual(Object.keys(submission).sort(), ['description', 'section', 'tags', 'title', 'url']);
+        assert.deepEqual(submission.tags, ['直播数据']);
+        await route.fulfill({ json: { accepted: true } });
       });
       const entry = topNav.getByRole('button', { name: '提交推荐', exact: true });
       const siteVersion = footer.locator('#site-version');

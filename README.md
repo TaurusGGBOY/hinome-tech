@@ -56,6 +56,8 @@ Worker 的私有 D1 保存投稿和审核进度。边缘请求限制、近一小
 
 ### 推荐服务维护
 
+网站通过同域的 `GET /config` 查询投稿状态，通过 `POST /submit` 提交。Pages Functions 使用生产环境的 `RECOMMENDATIONS` 服务绑定访问现有 Worker。公网浏览器验收会读取真实开放状态，并用空表单验证提交接口返回字段校验错误。
+
 - `worker/wrangler.toml` 指向生产 D1。只在目标数据库应用 `worker/migrations`。Worker 的 `PRIVATE_KEY` 用于生成不保存原始 IP 的限流键。保持稳定，轮换时以前的网络限流键会失效。
 - `bridge/` 是 Google Cloud Run 的独立飞书服务。专用服务身份只读取自己的访问凭据和现有飞书应用密钥。它只允许创建和回查当前审批定义的站长实例。Worker 用 `FEISHU_BRIDGE_URL` 和加密的 `FEISHU_BRIDGE_TOKEN` 连接。飞书应用密钥保存在私有 Google Cloud 项目，提供给审批服务的运行时。
 - `PUBLISH_TOKEN` 是 Worker 的发布队列访问密钥，与仓库 Actions 的 `RECOMMENDATION_PUBLISH_TOKEN` 值一致。GitHub 使用单次运行的仓库权限提交通过的目录内容，不需要单独的个人访问令牌。
