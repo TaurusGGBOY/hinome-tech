@@ -170,5 +170,17 @@ window.HINOME_RECOMMENDATIONS = [
       "奖杯",
       "建筑"
     ]
+  },
+  {
+    "id": "1b2df4e4-f2cf-40f2-9609-3d5867532f7e",
+    "url": "https://www.bilibili.com/video/BV1XDn968EFS/?spm_id_from=333.1387.collection.video_card.click&vd_source=8e800b5835b809606a69b1ca7fd6a378",
+    "title": "火羽ひのめ 大小姐可爱动静合集",
+    "section": "二创作品",
+    "description": "火羽ひのめ小姐的动态和静态表情包合集，展示大小姐可爱动静。",
+    "tags": [
+      "动画短片",
+      "同人",
+      "MC"
+    ]
   }
 ];
