@@ -206,5 +206,16 @@ window.HINOME_RECOMMENDATIONS = [
       "人物设定",
       "设定图"
     ]
+  },
+  {
+    "id": "64695758-4a52-43f0-9685-bad4564cecf9",
+    "url": "https://www.bilibili.com/video/BV1h3nh6ZEbX/?spm_id_from=333.1387.collection.video_card.click&vd_source=8e800b5835b809606a69b1ca7fd6a378",
+    "title": "火羽ひのめ_熱異常———致曾经那个6000℃的你",
+    "section": "二创作品",
+    "description": "该作品以动态图像和文字结合的方式，表达了对过去的回忆和情感的释放。",
+    "tags": [
+      "音乐",
+      "MV"
+    ]
   }
 ];
