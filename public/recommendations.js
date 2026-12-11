@@ -229,5 +229,17 @@ window.HINOME_RECOMMENDATIONS = [
       "视频",
       "MV"
     ]
+  },
+  {
+    "id": "6e73ef9d-741b-4c43-832c-ee32a9ca25bc",
+    "url": "https://b23.tv/3QVRXo5",
+    "title": "火羽MC服务器加入方法",
+    "section": "实用工具",
+    "description": "加入火羽的Minecraft服务器的方法和条件",
+    "tags": [
+      "MC",
+      "粉丝服",
+      "服务器加入"
+    ]
   }
 ];

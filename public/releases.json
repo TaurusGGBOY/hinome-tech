@@ -1,5 +1,18 @@
 [
   {
+    "version": "v0.4.38",
+    "date": "2026-12-11",
+    "title": "资源收录",
+    "resources": [
+      {
+        "title": "火羽MC服务器加入方法",
+        "url": "https://b23.tv/3QVRXo5",
+        "section": "实用工具",
+        "description": "加入火羽的Minecraft服务器的方法和条件"
+      }
+    ]
+  },
+  {
     "version": "v0.4.37",
     "date": "2026-12-11",
     "title": "修复投稿服务连接",
