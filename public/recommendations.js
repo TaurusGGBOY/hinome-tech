@@ -296,5 +296,17 @@ window.HINOME_RECOMMENDATIONS = [
       "ラグトレイン",
       "Lagtrain"
     ]
+  },
+  {
+    "id": "e8f78feb-84b4-4479-a0bf-e1e6f4eda047",
+    "url": "https://tieba.baidu.com/p/11278289909?fr=personpage",
+    "title": "头发没画好QAQ",
+    "section": "二创作品",
+    "description": "贴吧首楼配图，动态角色图，人物特征绘制，形象具体生动。",
+    "tags": [
+      "同人",
+      "绘画",
+      "MC"
+    ]
   }
 ];
