@@ -255,5 +255,19 @@ window.HINOME_RECOMMENDATIONS = [
       "AI视频",
       "モニタリング"
     ]
+  },
+  {
+    "id": "b573791e-5f08-44f9-abb4-b6d324954b87",
+    "url": "https://www.bilibili.com/video/BV1jfy5zNE87/?spm_id_from=333.1387.collection.video_card.click&vd_source=8e800b5835b809606a69b1ca7fd6a378",
+    "title": "【火羽ひのめ】大小姐的誓见❤❤",
+    "section": "二创作品",
+    "description": "火羽ひのめ 大小姐的誓见动画短片，展示大小姐形象与城市景观。",
+    "tags": [
+      "VTuber",
+      "火羽ひのめ",
+      "虚拟偶像",
+      "AI视频",
+      "MC"
+    ]
   }
 ];
