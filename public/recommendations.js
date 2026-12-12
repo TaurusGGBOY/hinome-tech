@@ -269,5 +269,18 @@ window.HINOME_RECOMMENDATIONS = [
       "AI视频",
       "MC"
     ]
+  },
+  {
+    "id": "808ada08-475a-4bf0-92c4-03b53eee1a42",
+    "url": "https://www.bilibili.com/video/BV12rWD6SEN8/?spm_id_from=333.1387.collection.video_card.click&vd_source=8e800b5835b809606a69b1ca7fd6a378",
+    "title": "火羽ひのめ求婚合集（一）｜100段互动回顾，SC求婚遭镭射眼秒拒！",
+    "section": "亲历回顾",
+    "description": "火羽ひのめ求婚合集，收录100段求婚及相关互动，按直播日期顺序整理。",
+    "tags": [
+      "火羽ひのめ",
+      "求婚",
+      "镭射眼",
+      "虚拟偶像"
+    ]
   }
 ];
