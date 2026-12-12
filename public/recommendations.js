@@ -241,5 +241,19 @@ window.HINOME_RECOMMENDATIONS = [
       "粉丝服",
       "服务器加入"
     ]
+  },
+  {
+    "id": "ff269958-a4e6-4c45-9852-87ce1ee4de00",
+    "url": "https://www.bilibili.com/video/BV17rW76rETu/?spm_id_from=333.1387.collection.video_card.click&vd_source=8e800b5835b809606a69b1ca7fd6a378",
+    "title": "【火羽_モニタリング】你又在看别的V吗 · モニタリング_无字幕",
+    "section": "二创作品",
+    "description": "视频以火羽ひのめ为主题，展示了一系列动态图像和动画短片。",
+    "tags": [
+      "虚拟偶像",
+      "火羽ひのめ",
+      "VOCALOID",
+      "AI视频",
+      "モニタリング"
+    ]
   }
 ];
