@@ -282,5 +282,19 @@ window.HINOME_RECOMMENDATIONS = [
       "镭射眼",
       "虚拟偶像"
     ]
+  },
+  {
+    "id": "3d47f7e6-807f-4492-87e4-f60cd34de126",
+    "url": "https://www.bilibili.com/video/BV1Sbsn6gEdr/",
+    "title": "【火羽ひのめ/ラグトレイン】大小姐的延误列车❤❤",
+    "section": "二创作品",
+    "description": "火羽ひのめ的二创作品，大小姐的延误列车，动画短片，VTuber",
+    "tags": [
+      "VTuber",
+      "虚拟偶像",
+      "火羽",
+      "ラグトレイン",
+      "Lagtrain"
+    ]
   }
 ];
