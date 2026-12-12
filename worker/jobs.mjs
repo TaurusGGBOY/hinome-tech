@@ -488,7 +488,10 @@ async function processSubmission(env, row) {
     return advance(db, row, row.test ? 'test_edited' : 'publish', { edited });
   }
   if (!await checkPublication(env, row)) {
-    if (row.plan_choice === 'accept_plan') return advance(db, row, 'publish');
+    if (row.plan_choice === 'accept_plan') {
+      if (JSON.parse(row.plan_json).view === 'opinion') return advance(db, row, 'edit', { edited: null });
+      return advance(db, row, 'publish');
+    }
     throw new Error('publication_unverified');
   }
   return advance(db, row, 'published', { published: Date.now() });

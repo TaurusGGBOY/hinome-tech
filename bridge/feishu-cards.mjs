@@ -6,7 +6,7 @@ const message = /^om_[A-Za-z0-9_-]{4,120}$/;
 const chat = /^oc_[A-Za-z0-9_-]{4,120}$/;
 const event = /^[\da-z_-]{8,128}$/i;
 const fiveMinutes = 300_000;
-const actions = new Set(['accept_plan', 'stop_plan', 'approve', 'open_opinion', 'open_reject', 'back', 'submit_opinion', 'submit_reject']);
+const actions = new Set(['plan_open', 'plan_back', 'plan_submit', 'accept_plan', 'stop_plan', 'approve', 'open_opinion', 'open_reject', 'back', 'submit_opinion', 'submit_reject']);
 const plain = (content) => ({ tag: 'plain_text', content });
 
 function sameValue(left, right) {
@@ -80,7 +80,7 @@ export function cardCallback(raw, headers, config, now = Date.now(), onReject = 
         !actions.has(value.intent) || !Number.isSafeInteger(value.rev) || value.rev < 0) return reject('action_format');
 
     let opinion;
-    if (value.intent === 'submit_opinion' || value.intent === 'submit_reject') {
+    if (value.intent === 'plan_submit' || value.intent === 'submit_opinion' || value.intent === 'submit_reject') {
       let form = payload.event.action.form_value;
       if (typeof form === 'string') form = JSON.parse(form);
       opinion = form?.opinion;
@@ -106,9 +106,17 @@ export function reviewCard(row) {
       ({ tag: 'div', text: plain(content) }));
     if (row.plan.choice) {
       elements.push({ tag: 'div', text: plain(row.plan.choice === 'accept_plan' ? '已同意本次处理' : '已拒绝，已停止') });
+    } else if (row.view === 'opinion') {
+      elements.push({ tag: 'div', text: plain('确认后会结合你的意见重新编辑并尝试发布一次。已上线的作品不会重复发布。') },
+        { tag: 'form', name: 'decision_form', elements: [
+          { tag: 'input', name: 'opinion', input_type: 'multiline_text', max_length: 1000,
+            required: true, placeholder: plain('填写本次处理意见') },
+          button('确认同意', 'plan_submit', row, 'primary_filled', true),
+        ] }, button('返回', 'plan_back', row));
     } else {
       elements.push({ tag: 'div', text: plain('同意后只执行一次。若仍失败，会另发建议等你决定。拒绝后停止。') },
-        button('同意', 'accept_plan', row, 'primary_filled'), button('拒绝', 'stop_plan', row, 'danger'));
+        button('同意', 'accept_plan', row, 'primary_filled'),
+        button('同意并输入意见', 'plan_open', row), button('拒绝', 'stop_plan', row, 'danger'));
     }
     return {
       schema: '2.0', config: { update_multi: true, enable_forward: false },
@@ -141,7 +149,7 @@ export function reviewCard(row) {
   } else {
     elements.push(
       button('同意', 'approve', row, 'primary_filled'),
-      button('同意并写意见', 'open_opinion', row),
+      button('同意并输入意见', 'open_opinion', row),
       button('拒绝', 'open_reject', row, 'danger'),
     );
   }

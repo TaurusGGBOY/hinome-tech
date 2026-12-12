@@ -28,7 +28,7 @@ export function recoveryPlan(row) {
 export function planCard(row, plan, choice) {
   return {
     id: row.id, title: row.title, url: row.url, section: row.section,
-    description: plan.proposal, tags: [], test: false, key: row.plan_key, rev: 0,
+    description: plan.proposal, tags: [], test: false, key: row.plan_key, rev: plan.rev ?? 0, view: plan.view ?? 'main',
     plan: { ...plan, choice },
   };
 }
@@ -39,15 +39,33 @@ export async function decidePlan(db, action, now) {
     AND (plan_message IS NULL OR plan_message = ?)`;
   const lookup = () => query(db, 'SELECT * FROM submissions WHERE ' + condition, id, key, messageId).first();
   const row = await lookup();
-  if (!row || action.rev !== 0) return { outcome: 'superseded' };
+  const represent = current => {
+    if (!current) return { outcome: 'superseded' };
+    return { outcome: current.plan_choice ?? 'stale',
+      card: planCard(current, JSON.parse(current.plan_json), current.plan_choice) };
+  };
+  if (!row || row.plan_choice) return represent(row);
   const plan = JSON.parse(row.plan_json);
+  const submit = intent === 'plan_submit';
+  if (action.rev !== (plan.rev ?? 0) ||
+      (submit || intent === 'plan_back') !== (plan.view === 'opinion')) return represent(row);
+  const guard = condition + ` AND state IN ('suggest','waiting') AND plan_choice IS NULL AND plan_json = ?`;
+  const params = [id, key, messageId, row.plan_json];
+  if (intent === 'plan_open' || intent === 'plan_back') {
+    const next = { ...plan, rev: action.rev + 1, view: intent === 'plan_open' ? 'opinion' : 'main' };
+    const saved = await query(db, `UPDATE submissions SET state='waiting', plan_message=?, plan_json=?,
+      lease=NULL, leased_until=NULL WHERE ${guard} RETURNING *`, messageId, JSON.stringify(next), ...params).first();
+    return saved ? { outcome: 'opened', card: planCard(saved, next) } : represent(await lookup());
+  }
+  if (submit && (typeof action.opinion !== 'string' || !action.opinion.trim() || action.opinion.length > 1000)) {
+    return { outcome: 'invalid_opinion' };
+  }
+  const opinion = submit ? [row.opinion, '最新处理意见：' + action.opinion.trim()].filter(Boolean).join('\n') : row.opinion;
   const state = intent === 'stop_plan' ? 'stopped' : plan.stage;
   const saved = await query(db, `UPDATE submissions SET state = ?, plan_message = ?, plan_choice = ?,
-    plan_event = ?, updated = ?, next_at = ?, lease = NULL, leased_until = NULL,
+    opinion = ?, plan_event = ?, updated = ?, next_at = ?, lease = NULL, leased_until = NULL,
     last_error = NULL, attempts = 0, publish_dispatch_at = NULL, progress_reported_at = ?
-    WHERE ${condition} AND state IN ('suggest', 'waiting') AND plan_choice IS NULL RETURNING *`,
-  state, messageId, intent, eventId, now, now, now, id, key, messageId).first();
-  const current = saved ?? await lookup();
-  if (!current?.plan_choice) return { outcome: 'superseded' };
-  return { outcome: current.plan_choice, card: planCard(current, plan, current.plan_choice) };
+    WHERE ${guard} RETURNING *`,
+  state, messageId, submit ? 'accept_plan' : intent, opinion, eventId, now, now, now, ...params).first();
+  return represent(saved ?? await lookup());
 }

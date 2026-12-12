@@ -556,7 +556,7 @@ test('the same review card has exactly three named actions and the opinion form 
   const row = { ...proposed, id: crypto.randomUUID(), key: crypto.randomUUID(), rev: 0, test: true };
   const main = reviewCard({ ...row, view: 'main' });
   assert.deepEqual(main.body.elements.filter(({ tag }) => tag === 'button').map(({ text }) => text.content),
-    ['同意', '同意并写意见', '拒绝']);
+    ['同意', '同意并输入意见', '拒绝']);
   assert.equal(main.body.elements.filter(({ tag }) => tag === 'form').length, 0);
   const opinion = reviewCard({ ...row, view: 'opinion', rev: 1 });
   const input = opinion.body.elements.find(({ tag }) => tag === 'form').elements;
@@ -1074,6 +1074,20 @@ test('source failure asks once, approval consumes one attempt, rejection is fina
   });
   const decide = async a => (await request('/internal/card-action', a, { bridge: true })).body;
   const yes = action(0, 'accept_plan');
+  assert.deepEqual(reviewCard(plans[0]).body.elements.filter(e => e.tag === 'button').map(e => e.text.content),
+    ['同意', '同意并输入意见', '拒绝']);
+  const open = action(0, 'plan_open');
+  const opened = await decide(open);
+  assert.equal(opened.outcome, 'opened');
+  assert.equal((await decide(yes)).outcome, 'stale');
+  assert.equal((await decide({ ...open, intent: 'plan_back', rev: 1 })).outcome, 'opened');
+  const again = await decide({ ...open, rev: 2, eventId: crypto.randomUUID() });
+  const form = reviewCard(again.card).body.elements.find(e => e.tag === 'form');
+  const submit = { ...yes, ...form.elements[1].behaviors[0].value };
+  assert.equal((await decide({ ...submit, opinion: ' ' })).outcome, 'invalid_opinion');
+  await runJobs(env);
+  assert.equal(reads, 1);
+  sql.prepare("UPDATE submissions SET opinion='原审批意见'").run();
   assert.equal((await decide({ ...yes, messageId: 'om_other' })).outcome, 'superseded');
   const config = { owner, appId: 'cli_fixture', encryptKey: 'fixture-key', verificationToken: 'fixture-token' };
   Object.assign(env, { FEISHU_CALLBACK_ENCRYPT_KEY: config.encryptKey, FEISHU_APP_ID: config.appId,
@@ -1081,7 +1095,7 @@ test('source failure asks once, approval consumes one attempt, rejection is fina
   const signed = encryptedCallback({ schema: '2.0',
     header: { event_id: yes.eventId, event_type: 'card.action.trigger', app_id: config.appId, token: config.verificationToken },
     event: { operator: { open_id: owner }, context: { open_message_id: yes.messageId },
-      action: { value: yes } } }, config, String(Math.floor(now / 1000)));
+      action: { value: submit, form_value: { opinion: "只取首楼" } } } }, config, String(Math.floor(now / 1000)));
   const click = async () => {
     const result = await worker.fetch(new Request('https://fixture.example/feishu/card-callback',
       { method: 'POST', headers: signed.headers, body: signed.body }), env, {});
@@ -1090,6 +1104,7 @@ test('source failure asks once, approval consumes one attempt, rejection is fina
     assert.equal(response.card.data.body.elements.some(e => e.tag === 'button'), false);
   };
   await Promise.all([click(), click()]);
+  assert.equal(sql.prepare('SELECT opinion FROM submissions').get().opinion, '原审批意见\n最新处理意见：只取首楼');
   await runJobs(env);
   assert.equal(reads, 2);
   assert.equal(plans.length, 2);

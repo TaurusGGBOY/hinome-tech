@@ -63,13 +63,13 @@ B 站图文支持桌面或手机的 `/opus/数字`、`t.bilibili.com/数字` 和
 - `worker/wrangler.toml` 指向生产 D1。只在目标数据库应用 `worker/migrations`。Worker 的 `PRIVATE_KEY` 用于生成不保存原始 IP 的限流键。保持稳定，轮换时以前的网络限流键会失效。
 - `bridge/` 是 Google Cloud Run 的独立飞书服务。专用服务身份只读取自己的访问凭据和现有飞书应用密钥。它只允许创建和回查当前审批定义的站长实例。Worker 用 `FEISHU_BRIDGE_URL` 和加密的 `FEISHU_BRIDGE_TOKEN` 连接。飞书应用密钥保存在私有 Google Cloud 项目，提供给审批服务的运行时。
 - `PUBLISH_TOKEN` 是 Worker 的发布队列访问密钥，与仓库 Actions 的 `RECOMMENDATION_PUBLISH_TOKEN` 值一致。GitHub 使用单次运行的仓库权限提交通过的目录内容，不需要单独的个人访问令牌。
-- `GITHUB_REPO` 与 `GITHUB_DISPATCH_TOKEN` 用于让 Worker 通过 GitHub REST API 触发 `publish.yml`。认领时间用于识别重复或过期的失败回执。编辑失败、发布失败或 25 分钟无回执会暂停并向站长私发处理建议。每次同意只授权执行该建议一次，若再次失败则发新建议。拒绝后终止。建议卡投递失败时仅补送同一张卡。`.github/workflows/recommendations.yml` 保留为兜底与手动触发入口。
+- `GITHUB_REPO` 与 `GITHUB_DISPATCH_TOKEN` 用于让 Worker 通过 GitHub REST API 触发 `publish.yml`。认领时间用于识别重复或过期的失败回执。编辑失败、发布失败或 25 分钟无回执会暂停并向站长私发处理建议。建议卡提供「同意」「同意并输入意见」「拒绝」。补充意见在确认后追加到原审批意见，未上线时按意见重新编辑。每次同意只授权执行该建议一次，若再次失败则发新建议。拒绝后终止。建议卡投递失败时仅补送同一张卡。`.github/workflows/recommendations.yml` 保留为兜底与手动触发入口。
 - `INTAKE_MODE` 可设为 `closed`、`test`、`live`。部署时显式给定运行模式。test 模式仅受保护的 `POST /internal/test` 可建测试单；测试单有「联调·不公开」标识，不会进入更新记录或发布队列。测试完成后可使用已部署模式的回查任务验证编辑；操作时仅查询需要的状态字段。
 - 本地运行 `npm run test:recommend`（Node 22 或更新）和 `npm run test:browser`。浏览器表单测试拦截投稿请求，不会给真实飞书审批添加单据。
 
 ### 飞书三按钮审批卡
 
-`APPROVAL_MODE=card` 只影响启用后收到的新投稿。新单由现有自建应用私聊发送一张卡片，卡上提供「同意」「同意并写意见」「拒绝」。后两项在同一张卡上展开输入区，确认后才记录决策。历史单按入队时记录的渠道继续处理。新单的站长决策、消息标识、回调事件和意见均保存在私有队列。收录编辑和发布仍使用同一套工作流。
+`APPROVAL_MODE=card` 只影响启用后收到的新投稿。新单由现有自建应用私聊发送一张卡片，卡上提供「同意」「同意并输入意见」「拒绝」。后两项在同一张卡上展开输入区，确认后才记录决策。历史单按入队时记录的渠道继续处理。新单的站长决策、消息标识、回调事件和意见均保存在私有队列。收录编辑和发布仍使用同一套工作流。
 
 在开发者后台的「事件与回调 › 回调配置」将 `card.action.trigger` 推送到 `https://hinome-tech-callback.pages.dev/feishu/card-callback`。独立 Pages 项目通过 `callback/wrangler.toml` 中的服务绑定直接调用推荐 Worker。更新此入口时从 `callback/` 运行 `wrangler pages deploy --branch main --force`。应用使用既有的应用身份消息发送权限。Worker 使用与审批服务一致的飞书回调密钥，校验签名、时间、应用和站长身份，直接写入 D1，再在同一次响应中返回最新卡片。应用中已有的事件订阅可保持原配置。
 

@@ -4,7 +4,7 @@ import { query } from './security.mjs';
 
 const cardTTL = 14 * 24 * 60 * 60 * 1000;
 const pending = new Set(['submitted', 'review']);
-const planActions = new Set(['accept_plan', 'stop_plan']);
+const planActions = new Set(['plan_open', 'plan_back', 'plan_submit', 'accept_plan', 'stop_plan']);
 const operations = {
   approve: { from: 'main', decision: 'approved' },
   open_opinion: { from: 'main', view: 'opinion' },
