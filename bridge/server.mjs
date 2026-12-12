@@ -1,3 +1,5 @@
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import http from 'node:http';
 import { timingSafeEqual } from 'node:crypto';
 import { cardCallback, handleCardAction, reviewCard, sendProgressMessage, sendReviewCard } from './feishu-cards.mjs';
@@ -198,6 +200,19 @@ export const server = http.createServer(async (request, response) => {
   if (request.url === '/health' && request.method === 'GET') return reply(response, 200, { alive: true });
   if (request.url === '/feishu/card-callback' && request.method === 'POST') return receiveCard(request, response);
   if (!sameSecret(request.headers.authorization)) return reply(response, 401, { error: 'Unauthorized' });
+  if (request.method === 'POST' && request.url === '/sources/tieba') {
+    try {
+      const { id } = await bodyFrom(request);
+      if (typeof id !== 'string' || !/^[1-9]\d{0,18}$/.test(id)) return reply(response, 400, { error: 'Invalid thread' });
+      const { stdout } = await promisify(execFile)('python3.12', ['/srv/tieba.py', id], {
+        timeout: 16000, maxBuffer: 3 * 1024 * 1024,
+        env: { PATH: process.env.PATH, PYTHONUTF8: '1' },
+      });
+      return reply(response, 200, JSON.parse(stdout));
+    } catch {
+      return reply(response, 503, { error: 'Tieba source unavailable' });
+    }
+  }
   if (request.method === 'POST' && request.url === '/sources/bilibili-article') {
     try {
       const article = await bilibiliArticle(await bodyFrom(request));

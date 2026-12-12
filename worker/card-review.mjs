@@ -1,8 +1,10 @@
+import { decidePlan } from './recovery.mjs';
 import { existingTags, receiptPattern } from './fields.mjs';
 import { query } from './security.mjs';
 
 const cardTTL = 14 * 24 * 60 * 60 * 1000;
 const pending = new Set(['submitted', 'review']);
+const planActions = new Set(['accept_plan', 'stop_plan']);
 const operations = {
   approve: { from: 'main', decision: 'approved' },
   open_opinion: { from: 'main', view: 'opinion' },
@@ -27,8 +29,9 @@ export async function applyCardAction(db, action, now = Date.now()) {
       !Number.isSafeInteger(rev) || rev < 0 ||
       !/^om_[A-Za-z0-9_-]{4,120}$/.test(messageId) ||
       !/^ou_[A-Za-z0-9_-]{4,120}$/.test(actor) || typeof eventId !== 'string' || !/^[\da-z_-]{8,128}$/i.test(eventId) ||
-      !Object.hasOwn(operations, intent)) return { outcome: 'missing' };
+      (!Object.hasOwn(operations, intent) && !planActions.has(intent))) return { outcome: 'missing' };
 
+  if (planActions.has(intent)) return decidePlan(db, action, now);
   const guard = `id = ? AND review_channel = 'card' AND card_key = ? AND approval_id IS NULL
     AND card_issued_at IS NOT NULL AND (card_message_id IS NULL OR card_message_id = ?)`;
   const lookup = () => query(db, 'SELECT * FROM submissions WHERE ' + guard, id, key, messageId).first();

@@ -6,7 +6,7 @@ const message = /^om_[A-Za-z0-9_-]{4,120}$/;
 const chat = /^oc_[A-Za-z0-9_-]{4,120}$/;
 const event = /^[\da-z_-]{8,128}$/i;
 const fiveMinutes = 300_000;
-const actions = new Set(['approve', 'open_opinion', 'open_reject', 'back', 'submit_opinion', 'submit_reject']);
+const actions = new Set(['accept_plan', 'stop_plan', 'approve', 'open_opinion', 'open_reject', 'back', 'submit_opinion', 'submit_reject']);
 const plain = (content) => ({ tag: 'plain_text', content });
 
 function sameValue(left, right) {
@@ -101,6 +101,22 @@ function button(text, intent, row, type = 'default', submit = false) {
 }
 
 export function reviewCard(row) {
+  if (row.plan) {
+    const elements = [row.title, row.url, row.plan.reason, row.plan.proposal].map(content =>
+      ({ tag: 'div', text: plain(content) }));
+    if (row.plan.choice) {
+      elements.push({ tag: 'div', text: plain(row.plan.choice === 'accept_plan' ? '已同意本次处理' : '已拒绝，已停止') });
+    } else {
+      elements.push({ tag: 'div', text: plain('同意后只执行一次。若仍失败，会另发建议等你决定。拒绝后停止。') },
+        button('同意', 'accept_plan', row, 'primary_filled'), button('拒绝', 'stop_plan', row, 'danger'));
+    }
+    return {
+      schema: '2.0', config: { update_multi: true, enable_forward: false },
+      header: { title: plain('火市・技术科｜发布处理建议'), template: 'orange' },
+      body: { direction: 'vertical', vertical_spacing: '8px', elements },
+    };
+  }
+
   const elements = [
     { tag: 'div', text: plain(row.title) },
     { tag: 'div', text: plain('建议分区：' + row.section) },
@@ -175,6 +191,9 @@ export async function handleCardAction(action, dispatch) {
   if (result.card) reply.card = { type: 'raw', data: reviewCard(result.card) };
   const messages = {
     opened: ['info', '正在更新审批卡片。'],
+    accept_plan: ['success', '已同意，只执行这一次'],
+    stop_plan: ['success', '已停止处理'],
+    superseded: ['info', '此建议已失效，请查看最新状态。'],
     approved: ['success', '已同意'],
     rejected: ['success', '已拒绝'],
     published: ['success', '已发布到火市・技术科'],

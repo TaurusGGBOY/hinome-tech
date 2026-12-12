@@ -59,6 +59,9 @@ async function submit(env, body, ip, test = false) {
   } catch {
     return error(400, '请核对表单内容。链接须使用 HTTPS，已有标签最多可选 6 个。');
   }
+  if (new URL(data.url).hostname === 'space.bilibili.com') {
+    return error(400, '这是 UP 主的个人空间。请打开具体作品，复制视频或图文的分享链接。');
+  }
   const db = env.DB;
   const now = Date.now();
   const id = crypto.randomUUID();

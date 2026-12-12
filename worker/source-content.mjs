@@ -71,7 +71,7 @@ async function bilibiliFrames(sprites) {
   return images.flatMap((image) => image.status === 'fulfilled' ? [image.value] : []);
 }
 
-function fetchBilibiliSource(env, endpoint, params) {
+function fetchBridgeSource(env, endpoint, params) {
   if (!env.FEISHU_BRIDGE_URL || !env.FEISHU_BRIDGE_TOKEN) throw new Error('source_unavailable');
   return fetch(new URL(endpoint, env.FEISHU_BRIDGE_URL), {
     method: 'POST',
@@ -82,11 +82,28 @@ function fetchBilibiliSource(env, endpoint, params) {
   });
 }
 
+async function tiebaContent(id, env) {
+  try {
+    const response = await fetchBridgeSource(env, '/sources/tieba', { id });
+    const data = JSON.parse(new TextDecoder().decode(await readBytes(response, 3 * 1024 * 1024)));
+    const images = data.images;
+    if (!Array.isArray(images) || images.length > 3 ||
+        images.some(value => !/^data:image\/(jpeg|png|webp);base64,[a-zA-Z0-9+/]+=*$/.test(value))) {
+      throw new Error('invalid_images');
+    }
+    const text = textOf(data.text);
+    if (!images.length && text.length < 70) throw new Error('missing_body');
+    return { kind: '贴吧首楼', title: textOf(data.title), forum: data.forum, text, images };
+  } catch {
+    throw new Error('tieba_unavailable');
+  }
+}
+
 async function bilibiliContent(url, env) {
   const video = /^\/video\/(BV[a-z0-9]+)\/?$/i.exec(url.pathname);
   if (!video) throw new Error('source_unavailable');
   const page = Number(url.searchParams.get('p') ?? 1);
-  const response = await fetchBilibiliSource(env, '/sources/bilibili', { bvid: video[1], page });
+  const response = await fetchBridgeSource(env, '/sources/bilibili', { bvid: video[1], page });
   const source = JSON.parse(new TextDecoder().decode(await readBytes(response, 64 * 1024)));
   const images = await bilibiliFrames(source.sprites ?? []);
   const subtitles = textOf(source.subtitles ?? '');
@@ -149,6 +166,10 @@ export async function inspectSource(value, env) {
   let url = new URL(sourceLink(value));
   try {
     for (let attempt = 0; attempt < 4; attempt++) {
+      if (url.hostname === 'tieba.baidu.com' || url.hostname === 'tieba.baidu.cn') {
+        const thread = /^\/p\/([1-9]\d{0,18})\/?$/.exec(url.pathname);
+        if (thread) return tiebaContent(thread[1], env);
+      }
       if ((url.hostname === 'bilibili.com' || url.hostname.endsWith('.bilibili.com')) &&
           url.pathname.startsWith('/video/')) return await bilibiliContent(url, env);
       const opus = url.hostname === 't.bilibili.com'
@@ -156,7 +177,7 @@ export async function inspectSource(value, env) {
         : ['m.bilibili.com', 'www.bilibili.com', 'bilibili.com'].includes(url.hostname) &&
           /^\/opus\/(\d{1,20})\/?$/.exec(url.pathname);
       if (opus) {
-        const article = await fetchBilibiliSource(env, '/sources/bilibili-article', { id: opus[1] });
+        const article = await fetchBridgeSource(env, '/sources/bilibili-article', { id: opus[1] });
         return await webpageContent(article, '.opus-module-content p, .opus-module-content .opus-pic-view__caption');
       }
       if (/(^|\.)(youtube\.com|youtu\.be|douyin\.com|tiktok\.com|bilibili\.com)$/.test(url.hostname) &&

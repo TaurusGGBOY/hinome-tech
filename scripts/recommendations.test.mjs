@@ -18,7 +18,7 @@ import { bilibiliArticle, bilibiliSource } from '../bridge/bilibili.mjs';
 const origin = 'https://hinome-tech.pages.dev';
 const testTime = 1_800_000_000_000;
 const owner = 'ou_test_owner';
-const migration = ['0001_recommendations.sql', '0002_published_updates.sql', '0003_review_cards.sql', '0004_progress_reports.sql']
+const migration = ['0001_recommendations.sql', '0002_published_updates.sql', '0003_review_cards.sql', '0004_progress_reports.sql', '0005_recovery.sql']
   .map((name) => fs.readFileSync(new URL('../worker/migrations/' + name, import.meta.url), 'utf8')).join('\n');
 const proposed = {
   title: '待审核素材',
@@ -349,7 +349,7 @@ test('an approved Bilibili submission with a failed brief rewrite reaches the pu
   assert.equal(JSON.parse(row.edited).description, firstClause + '。');
 });
 
-test('an unverified source stays in editing without a model call', async (t) => {
+test('an unverified source pauses before a model call', async (t) => {
   t.mock.method(globalThis, 'fetch', async () => new Response(null, { status: 403 }));
   const { env, request, sql } = fixture();
   env.AI = { run: async () => assert.fail('No generation without source evidence') };
@@ -357,9 +357,8 @@ test('an unverified source stays in editing without a model call', async (t) => 
   sql.exec("UPDATE submissions SET state = 'edit', next_at = 0");
   await runJobs(env);
   const row = sql.prepare('SELECT state, edited, last_error FROM submissions').get();
-  assert.equal(row.state, 'edit');
+  assert.equal(row.state, 'suggest');
   assert.equal(row.edited, null);
-  assert.equal(row.last_error, 'retry_edit:source_unavailable');
 });
 
 test('Bilibili video editing receives storyboard images alongside author, description, and tags', async (t) => {
@@ -708,6 +707,30 @@ test('sendProgressMessage posts text to chat_id and validates inputs', async () 
   await assert.rejects(sendProgressMessage(async () => assert.fail(), 'oc_test_channel_01', { id, key, text: '   ' }), /Invalid progress/);
 });
 
+test('a Bilibili profile prompts for the work link before review', async () => {
+  const { request, sql, env } = fixture();
+  env.AI = {};
+  const result = await request('/submit', { ...proposed, url: 'https://space.bilibili.com/361092442?from=video' });
+  assert.equal(result.status, 400);
+  assert.match(result.body.message, /个人空间/);
+  assert.equal(sql.prepare('SELECT count(*) AS n FROM submissions').get().n, 0);
+});
+
+test('Tieba artwork uses only the thread ID and first-floor images', async t => {
+  const env = { FEISHU_BRIDGE_URL: 'https://bridge.example.org', FEISHU_BRIDGE_TOKEN: 'fixture' };
+  const image = 'data:image/jpeg;base64,/9j/';
+  const url = 'https://tieba.baidu.com/p/11278289909?fr=personpage';
+  const fetch = t.mock.method(globalThis, 'fetch', async (endpoint, options) => {
+    assert.equal(endpoint.href, 'https://bridge.example.org/sources/tieba');
+    assert.deepEqual(JSON.parse(options.body), { id: '11278289909' });
+    assert.equal(options.headers.Authorization, 'Bearer fixture');
+    return Response.json({ title: '绘画', text: '作品', images: [image] });
+  });
+  assert.deepEqual((await inspectSource(url, env)).images, [image]);
+  fetch.mock.mockImplementationOnce(async () => Response.json({ title: '绘画', text: '作品', images: [] }));
+  await assert.rejects(inspectSource(url, env), /tieba_unavailable/);
+});
+
 test('shared, desktop and dynamic Bilibili articles use the authenticated article fetcher', async (t) => {
   const text = 'Minecraft Java 服务器加入方式和参加条件。'.repeat(5);
   const env = { FEISHU_BRIDGE_URL: 'https://bridge.example.org', FEISHU_BRIDGE_TOKEN: 'fixture' };
@@ -788,7 +811,6 @@ test('pending reports start after ten minutes and omit the source link, with com
   env.PROGRESS_REPORTING = 'on';
   let now = testTime;
   t.mock.method(Date, 'now', () => now);
-  let sourceOk = false;
   let livePublished = false;
   const progressReports = [];
   env.AI = { run: async () => ({ response: modelFields }) };
@@ -803,7 +825,7 @@ test('pending reports start after ten minutes and omit the source link, with com
       return Response.json({ messageId: 'om_prog_' + progressReports.length });
     }
     if (url.href === proposed.url) {
-      return sourceOk ? new Response(sourceText) : new Response(null, { status: 503 });
+      return new Response(sourceText);
     }
     if (url.href === proposed.url + '/test' || url.href === proposed.url + '/rej') {
       return new Response(sourceText);
@@ -838,14 +860,13 @@ test('pending reports start after ten minutes and omit the source link, with com
   await runJobs(env);
   assert.equal(progressReports.length, 1);
   assert.equal(progressReports[0].id, liveId);
-  assert.match(progressReports[0].text, /读取来源内容失败/);
+  assert.match(progressReports[0].text, /等待 GitHub Actions/);
 
   now += 9 * 60_000;
   await runJobs(env);
   assert.equal(progressReports.length, 1);
 
   now += 60_000;
-  sourceOk = true;
   sql.prepare('UPDATE submissions SET next_at=0 WHERE id=?').run(liveId);
   await runJobs(env);
   assert.equal(progressReports.length, 2);
@@ -881,116 +902,57 @@ test('pending reports start after ten minutes and omit the source link, with com
   assert.equal(formatProgressMessage({ ...sql.prepare('SELECT * FROM submissions WHERE id=?').get(liveId) }, now).includes('发布完成'), true);
 });
 
-test('failed publication retries the same claim before later approvals, then dispatches the next on verification', async (t) => {
+test('failed publication waits for a unique decision and a lost receipt never redispatches', async t => {
   const { sql, env, request } = fixture();
   env.GITHUB_REPO = 'TaurusGGBOY/hinome-tech';
-  env.GITHUB_DISPATCH_TOKEN = 'ghp_test_dispatch_token';
-  env.PROGRESS_REPORTING = 'on';
+  env.GITHUB_DISPATCH_TOKEN = 'fixture';
+  env.AI = {};
   let now = testTime;
   t.mock.method(Date, 'now', () => now);
-  env.AI = { run: async () => ({ response: modelFields }) };
-
-  let dispatchMode = 'ok';
-  let liveEntry;
-  const dispatches = [];
-  const progressReports = [];
+  const calls = [];
+  let live = [];
   t.mock.method(globalThis, 'fetch', async (input, options) => {
     const url = new URL(input);
-    if (url.href === 'https://api.github.com/repos/TaurusGGBOY/hinome-tech/actions/workflows/publish.yml/dispatches') {
-      assert.equal(options.method, 'POST');
-      assert.equal(options.headers.Authorization, 'Bearer ghp_test_dispatch_token');
-      dispatches.push(JSON.parse(options.body));
-      if (dispatchMode === 'throw') throw new Error('network error');
-      if (dispatchMode === '500') return new Response('err', { status: 500 });
-      return new Response(null, { status: 204 });
-    }
-    if (url.href === env.FEISHU_BRIDGE_URL + '/progress') {
-      const payload = JSON.parse(options.body);
-      progressReports.push(payload);
-      return Response.json({ messageId: 'om_prog_' + progressReports.length });
-    }
-    if (url.origin === origin) {
-      return new Response('window.HINOME_RECOMMENDATIONS = ' + JSON.stringify(liveEntry ? [liveEntry] : []) + ';\n');
-    }
-    if (url.href.startsWith(proposed.url)) {
-      return new Response(sourceText);
-    }
-    throw new Error('Unexpected fetch: ' + url.href);
+    if (url.pathname === '/cards') return Response.json({ messageId: 'om_plan_' + calls.length });
+    if (url.origin === origin) return new Response('window.HINOME_RECOMMENDATIONS = ' + JSON.stringify(live) + ';');
+    assert.equal(url.host, 'api.github.com');
+    calls.push(JSON.parse(options.body).inputs);
+    return new Response(null, { status: calls.length === 1 ? 500 : 204 });
   });
-
   assert.equal((await request('/submit', proposed)).status, 202);
-  assert.equal((await request('/submit', { ...proposed, url: proposed.url + '/second' })).status, 202);
-  const firstId = sql.prepare('SELECT id FROM submissions WHERE url=?').get(proposed.url).id;
-  const secondId = sql.prepare('SELECT id FROM submissions WHERE url=?').get(proposed.url + '/second').id;
-  sql.prepare("UPDATE submissions SET state='edit', decided=?, updated=?, next_at=0 WHERE id=?").run(now - 10 * 60_000, now, firstId);
-  sql.prepare("UPDATE submissions SET state='publish', edited=?, decided=?, updated=?, next_at=0 WHERE id=?").run(JSON.stringify(edit), now, now, secondId);
-
-  const payload = (id, at) => ({
-    ref: 'main', inputs: { recommendation_id: id, recommendation_dispatch_at: String(at) },
-  });
-  const publication = '/internal/publication/' + firstId;
-  const row = () => sql.prepare('SELECT * FROM submissions WHERE id=?').get(firstId);
-  const retry = (dispatchAt) => request(publication + '/retry', { dispatchAt }, { internal: true });
-  assert.equal((await request(publication + '/retry', { dispatchAt: now })).status, 401);
-  assert.equal((await retry('bad')).status, 400);
-
-  // GitHub dispatch errors preserve the queue head and set a short retry.
-  dispatchMode = '500';
+  sql.prepare("UPDATE submissions SET state='publish', edited=?, decided=?, next_at=0").run(JSON.stringify(edit), now);
+  const row = () => sql.prepare('SELECT * FROM submissions').get();
+  const choose = async () => request('/internal/card-action', {
+    id: row().id, key: row().plan_key, rev: 0, messageId: row().plan_message, actor: owner,
+    eventId: crypto.randomUUID(), intent: 'accept_plan',
+  }, { bridge: true });
   await runJobs(env);
-  assert.equal(dispatches.length, 1);
-  assert.deepEqual(dispatches[0], payload(firstId, now));
-  assert.equal(row().next_at, now + 60_000);
-  assert.equal(row().last_error, 'retry_publish');
-  assert.match(progressReports[0].text, /发布失败，等待自动重试/);
   await runJobs(env);
-  assert.equal(dispatches.length, 1);
-
-  now += 60_000;
-  dispatchMode = 'throw';
+  assert.equal(row().state, 'waiting');
+  now += 30 * 60000;
   await runJobs(env);
-  assert.equal(dispatches.length, 2);
-  assert.equal(row().next_at, now + 2 * 60_000);
-
-  now += 2 * 60_000;
-  dispatchMode = 'ok';
+  assert.equal(calls.length, 1);
+  assert.equal((await choose()).body.outcome, 'accept_plan');
   await runJobs(env);
-  assert.equal(dispatches.length, 3);
-  assert.deepEqual(dispatches[2], payload(firstId, now));
-  const dispatchAt = now;
-  await retry(now - 60_000);
-  assert.equal(row().last_error, null);
-  assert.equal((await retry(dispatchAt)).status, 200);
-  await retry(dispatchAt);
-  assert.equal(row().attempts, 3);
-  now += 3 * 60_000;
+  assert.equal(calls.length, 2);
+  const retry = dispatchAt => request('/internal/publication/' + row().id + '/retry', { dispatchAt }, { internal: true });
+  await retry(testTime);
+  assert.equal(row().state, 'publish');
+  await retry(now);
   await runJobs(env);
-  assert.equal(dispatches.length, 3);
-
-  now += 60_000;
-  await Promise.all([runJobs(env), runJobs(env)]);
-  assert.equal(dispatches.length, 4);
-  assert.deepEqual(dispatches[3], payload(firstId, now));
-  assert.equal((await request(publication, {}, { internal: true })).status, 409);
-
-  liveEntry = { id: firstId, url: proposed.url, ...edit };
-  const background = [];
-  const complete = () => request(publication, {}, { internal: true, waitUntil: (task) => background.push(task) });
-  assert.equal((await complete()).status, 200);
+  assert.equal(row().state, 'waiting');
+  now += 60000;
+  await choose();
+  await runJobs(env);
+  assert.equal(calls.length, 3);
+  now += 26 * 60000;
+  await runJobs(env);
+  assert.equal(row().state, 'waiting');
+  live = [{ id: row().id, url: row().url, ...edit }];
+  await choose();
+  await runJobs(env);
   assert.equal(row().state, 'published');
-  assert.equal(row().published, now);
-  assert.equal((await complete()).status, 200);
-  assert.equal(background.length, 1);
-  await Promise.all(background);
-  assert.equal(dispatches.length, 5);
-  assert.deepEqual(dispatches[4], payload(secondId, now));
-
-  // A lost workflow callback still has the existing 25-minute recovery fallback.
-  now += 24 * 60_000;
-  await runJobs(env);
-  assert.equal(dispatches.length, 5);
-  now += 60_000;
-  await runJobs(env);
-  assert.deepEqual(dispatches[5], payload(secondId, now));
+  assert.equal(calls.length, 3);
 });
 
 test('editorial rules enforce MC tag, enrich sparse tags/descriptions, and strip forbidden tags', async (t) => {
@@ -1081,73 +1043,64 @@ test('editorial rules enforce MC tag, enrich sparse tags/descriptions, and strip
   assert.deepEqual(fallbackEntry.tags, ['同人', '粉丝创作']);
 });
 
-test('repeated retry waits do not resend identical progress reports until a new attempt runs', async (t) => {
+
+test('source failure asks once, approval consumes one attempt, rejection is final', async t => {
   const { sql, env, request } = fixture();
-  env.APPROVAL_MODE = 'card';
+  env.AI = {};
   env.PROGRESS_REPORTING = 'on';
+  const plans = [];
+  let reads = 0;
   let now = testTime;
   t.mock.method(Date, 'now', () => now);
-  const progressReports = [];
-  env.AI = { run: async () => assert.fail('No generation while source fails') };
-  t.mock.method(globalThis, 'fetch', async (input, options) => {
-    const url = new URL(input);
-    if (url.href === env.FEISHU_BRIDGE_URL + '/progress') {
-      const payload = JSON.parse(options.body);
-      progressReports.push(payload);
-      return Response.json({ messageId: 'om_prog_' + progressReports.length });
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    if (String(url) === proposed.url) {
+      reads++;
+      return new Response(null, { status: 503 });
     }
-    return new Response(null, { status: 503 });
+    assert.equal(new URL(url).pathname, '/cards');
+    plans.push(JSON.parse(options.body));
+    return Response.json({ messageId: 'om_plan_' + plans.length });
   });
-
-  assert.equal((await request('/submit', proposed)).status, 202);
-  const id = sql.prepare('SELECT id FROM submissions').get().id;
-  sql.prepare("UPDATE submissions SET state='edit', decided=?, updated=?, next_at=0 WHERE id=?").run(now, now, id);
-
-  // Attempt 1 fails at t=0 -> next_at=t+5m; Attempt 2 fails at t=5m -> next_at=t+15m
+  await request('/submit', proposed);
+  sql.prepare("UPDATE submissions SET state='edit', decided=?, next_at=0").run(now);
   await runJobs(env);
-  now += 5 * 60_000;
+  now += 60 * 60000;
   await runJobs(env);
-  assert.equal(progressReports.length, 0);
-
-  // At t=10m: first progress report fires (attempts=2, next_at=t+15m)
-  now += 5 * 60_000;
+  assert.equal(plans.length, 1);
+  assert.equal(reads, 1);
+  const action = (index, intent) => ({
+    ...reviewCard(plans[index]).body.elements.find(e => e.behaviors?.[0].value.intent === intent).behaviors[0].value,
+    messageId: 'om_plan_' + (index + 1), eventId: crypto.randomUUID(), actor: owner,
+  });
+  const decide = async a => (await request('/internal/card-action', a, { bridge: true })).body;
+  const yes = action(0, 'accept_plan');
+  assert.equal((await decide({ ...yes, messageId: 'om_other' })).outcome, 'superseded');
+  const config = { owner, appId: 'cli_fixture', encryptKey: 'fixture-key', verificationToken: 'fixture-token' };
+  Object.assign(env, { FEISHU_CALLBACK_ENCRYPT_KEY: config.encryptKey, FEISHU_APP_ID: config.appId,
+    FEISHU_CALLBACK_VERIFICATION_TOKEN: config.verificationToken, FEISHU_OWNER_OPEN_ID: owner });
+  const signed = encryptedCallback({ schema: '2.0',
+    header: { event_id: yes.eventId, event_type: 'card.action.trigger', app_id: config.appId, token: config.verificationToken },
+    event: { operator: { open_id: owner }, context: { open_message_id: yes.messageId },
+      action: { value: yes } } }, config, String(Math.floor(now / 1000)));
+  const click = async () => {
+    const result = await worker.fetch(new Request('https://fixture.example/feishu/card-callback',
+      { method: 'POST', headers: signed.headers, body: signed.body }), env, {});
+    const response = await result.json();
+    assert.equal(response.toast.type, 'success');
+    assert.equal(response.card.data.body.elements.some(e => e.tag === 'button'), false);
+  };
+  await Promise.all([click(), click()]);
   await runJobs(env);
-  assert.equal(progressReports.length, 1);
-  assert.match(progressReports[0].text, /已重试 2 次/);
-
-  // At t=15m: Attempt 3 fails -> next_at=t+35m (20m backoff). Still within 10m of report 1.
-  now += 5 * 60_000;
+  assert.equal(reads, 2);
+  assert.equal(plans.length, 2);
+  assert.equal((await decide(yes)).outcome, 'superseded');
+  const result = await decide(action(1, 'stop_plan'));
+  assert.equal(result.outcome, 'stop_plan');
+  assert.equal(reviewCard(result.card).body.elements.some(e => e.tag === 'button'), false);
+  assert.equal((await decide(action(1, 'accept_plan'))).outcome, 'stop_plan');
+  now += 86400000;
   await runJobs(env);
-  assert.equal(progressReports.length, 1);
-
-  // At t=20m: 10m elapsed and updated > progress_reported_at -> report 2 fires (attempts=3)
-  now += 5 * 60_000;
-  await runJobs(env);
-  assert.equal(progressReports.length, 2);
-  assert.match(progressReports[1].text, /已重试 3 次/);
-
-  // At t=30m: still waiting for t=35m retry (updated <= progress_reported_at) -> NO duplicate report
-  now += 10 * 60_000;
-  await runJobs(env);
-  assert.equal(progressReports.length, 2);
-
-  // At t=35m: Attempt 4 fails -> next_at=t+75m (40m backoff); report 3 fires once at t=35m
-  now += 5 * 60_000;
-  await runJobs(env);
-  assert.equal(progressReports.length, 3);
-  assert.match(progressReports[2].text, /已重试 4 次/);
-
-  // During the entire 40m wait (t=45m, t=55m, t=65m), no duplicate report is sent
-  for (let i = 0; i < 3; i++) {
-    now += 10 * 60_000;
-    await runJobs(env);
-  }
-  assert.equal(progressReports.length, 3);
-
-  // Persistent failure (>=6 attempts) includes manual inspection hint
-  const persistentMsg = formatProgressMessage(
-    { ...sql.prepare('SELECT * FROM submissions WHERE id=?').get(id), attempts: 6 },
-    now,
-  );
-  assert.match(persistentMsg, /多次重试未恢复，请检查原链接是否有效/);
+  assert.equal(sql.prepare('SELECT state FROM submissions').get().state, 'stopped');
+  assert.equal(reads, 2);
+  assert.equal(plans.length, 2);
 });
