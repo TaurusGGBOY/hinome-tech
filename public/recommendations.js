@@ -308,5 +308,18 @@ window.HINOME_RECOMMENDATIONS = [
       "绘画",
       "MC"
     ]
+  },
+  {
+    "id": "da24d663-a5ac-4ef8-8a10-f5158b8940a9",
+    "url": "https://github.com/excellentston/hinome-events",
+    "title": "hinome events! 仓库",
+    "section": "实用工具",
+    "description": "hinome 事件仓库，存储和管理 hinome 相关事件",
+    "tags": [
+      "2022",
+      "早期历史",
+      "资料索引",
+      "SC"
+    ]
   }
 ];

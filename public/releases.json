@@ -1,5 +1,18 @@
 [
   {
+    "version": "v0.4.44",
+    "date": "2026-12-13",
+    "title": "资源收录",
+    "resources": [
+      {
+        "title": "hinome events! 仓库",
+        "url": "https://github.com/excellentston/hinome-events",
+        "section": "实用工具",
+        "description": "hinome 事件仓库，存储和管理 hinome 相关事件"
+      }
+    ]
+  },
+  {
     "version": "v0.4.43",
     "date": "2026-12-12",
     "title": "资源收录",
