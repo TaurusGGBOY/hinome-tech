@@ -336,5 +336,19 @@ window.HINOME_RECOMMENDATIONS = [
       "火羽ひのめ",
       "虚拟主播"
     ]
+  },
+  {
+    "id": "0df51944-c37d-46f1-b02f-79a1070f424c",
+    "url": "https://www.bilibili.com/video/BV1kUyAzGEm8/?spm_id_from=333.1387.favlist.content.click&vd_source=8e800b5835b809606a69b1ca7fd6a378",
+    "title": "火羽表情包地图画网站搭建中！",
+    "section": "二创作品",
+    "description": "MC火羽表情包地图画，域名huoyumc.com",
+    "tags": [
+      "MC",
+      "火羽ひのめ",
+      "火羽",
+      "像素风",
+      "虚拟主播"
+    ]
   }
 ];
