@@ -54,10 +54,6 @@ globalThis.RESOURCE_GROUPS = [
     ],
   },
   {
-    title: 'MC创作',
-    items: [],
-  },
-  {
     title: '百科资料',
     items: [
       {
@@ -149,6 +145,10 @@ globalThis.RESOURCE_GROUPS = [
         url: 'https://www.bilibili.com/video/BV1fEpy67E9v',
       },
     ],
+  },
+  {
+    title: 'MC创作',
+    items: [],
   },
   {
     title: '音乐鬼畜',

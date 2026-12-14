@@ -92,11 +92,11 @@ async function main() {
       const initialCount = expectedLinks.length;
       assert.deepEqual(await page.locator('#groups .group h2').allTextContents(), [
         '实用工具',
-        'MC创作',
         '百科资料',
         '影像档案',
         '亲历回顾',
         '动画短片',
+        'MC创作',
         '音乐鬼畜',
         '同人绘画',
       ]);
