@@ -321,5 +321,20 @@ window.HINOME_RECOMMENDATIONS = [
       "资料索引",
       "SC"
     ]
+  },
+  {
+    "id": "0cf9b5ef-5fc8-4578-a9ac-eee78fcf5f72",
+    "url": "https://www.bilibili.com/video/BV1vvCUzREdz/?spm_id_from=333.788.videopod.sections&vd_source=8e800b5835b809606a69b1ca7fd6a378&p=2",
+    "title": "【洗脑】⚡️皮卡丘之歌⚡️火羽二创版",
+    "section": "二创作品",
+    "description": "火羽ひのめ的洗脑系列二创作品，视频中以皮卡丘为主题进行改编。",
+    "tags": [
+      "音乐",
+      "神奇宝贝",
+      "皮卡丘",
+      "洗脑循环",
+      "火羽ひのめ",
+      "虚拟主播"
+    ]
   }
 ];
