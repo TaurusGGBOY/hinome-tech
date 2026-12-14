@@ -54,6 +54,10 @@ globalThis.RESOURCE_GROUPS = [
     ],
   },
   {
+    title: 'MC创作',
+    items: [],
+  },
+  {
     title: '百科资料',
     items: [
       {
@@ -134,7 +138,7 @@ globalThis.RESOURCE_GROUPS = [
     ],
   },
   {
-    title: '二创作品',
+    title: '动画短片',
     items: [
       {
         title: '《信》',
@@ -144,6 +148,11 @@ globalThis.RESOURCE_GROUPS = [
         aliases: ['信', '丰川大肥鱼'],
         url: 'https://www.bilibili.com/video/BV1fEpy67E9v',
       },
+    ],
+  },
+  {
+    title: '音乐鬼畜',
+    items: [
       {
         title: '《誓火未熄》',
         icon: 'anthem',
@@ -154,11 +163,17 @@ globalThis.RESOURCE_GROUPS = [
       },
     ],
   },
+  {
+    title: '同人绘画',
+    items: [],
+  },
 ];
 
 const CURATED_EXTRA_TAGS = [
   'MC',
-  '动画短片',
+  '贴吧',
+  '剧情',
+  '表情包',
   '市长日常',
   '鬼畜',
   '同人',

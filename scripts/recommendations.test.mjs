@@ -975,9 +975,9 @@ test('editorial rules enforce MC tag, enrich sparse tags/descriptions, and strip
           return {
             response: {
               title: 'MC粉丝服纪念馆',
-              section: '二创作品',
+              section: 'MC创作',
               description: '粉丝服建筑展示。',
-              tags: ['本人投稿', '二创', '二创作品', '建筑'],
+              tags: ['本人投稿', '二创', '二创作品', 'MC创作', '建筑'],
             },
           };
         }
@@ -996,6 +996,7 @@ test('editorial rules enforce MC tag, enrich sparse tags/descriptions, and strip
   assert(!entry.tags.includes('本人投稿'));
   assert(!entry.tags.includes('二创'));
   assert(!entry.tags.includes('二创作品'));
+  assert(!entry.tags.includes('MC创作'));
   assert(entry.tags.includes('建筑'));
 
   const sparseEnv = {
@@ -1006,20 +1007,21 @@ test('editorial rules enforce MC tag, enrich sparse tags/descriptions, and strip
           return {
             response: {
               title: '普通同人短片',
-              section: '二创作品',
+              section: '动画短片',
               description: '火羽日常小短片，画面温馨可爱，描绘夜晚休息前的轻松片段。',
               tags: [],
             },
           };
         }
-        return { response: { tags: ['动画短片', '日常', '本人投稿'] } };
+        return { response: { tags: ['动画短片', '日常', '萌系', '本人投稿'] } };
       },
     },
   };
   const nonMcText = '这是一部描绘火羽在和室准备入睡的温馨可爱同人动画短片，节奏轻松治愈，包含柔和灯光与卧室日常互动细节，适合睡前放松观看并感受角色氛围，片尾还附有轻柔舒缓的晚安画面。';
   t.mock.method(globalThis, 'fetch', async () => new Response(nonMcText));
   const enriched = await generateEntry(sparseEnv, { ...proposed, title: '日常小短片', tags: '[]' });
-  assert.deepEqual(enriched.tags, ['动画短片', '日常']);
+  assert.deepEqual(enriched.tags, ['日常', '萌系']);
+  assert(!enriched.tags.includes('动画短片'));
 
   const brokenTagEnv = {
     AI: {
@@ -1029,7 +1031,7 @@ test('editorial rules enforce MC tag, enrich sparse tags/descriptions, and strip
           return {
             response: {
               title: '普通同人短片',
-              section: '二创作品',
+              section: '动画短片',
               description: '火羽日常小短片，描绘夜晚休息前的轻松片段。',
               tags: ['二创', '本人投稿'],
             },
@@ -1040,7 +1042,51 @@ test('editorial rules enforce MC tag, enrich sparse tags/descriptions, and strip
     },
   };
   const fallbackEntry = await generateEntry(brokenTagEnv, { ...proposed, title: '日常小短片', tags: '[]' });
-  assert.deepEqual(fallbackEntry.tags, ['同人', '粉丝创作']);
+  assert.deepEqual(fallbackEntry.tags, ['同人', '剧情']);
+});
+
+test('editorial rules enforce 贴吧 tag for Tieba submissions', async (t) => {
+  const tiebaUrl = 'https://tieba.baidu.com/p/11278289909?fr=personpage';
+  t.mock.method(globalThis, 'fetch', async (endpoint) => {
+    assert.equal(new URL(endpoint).pathname, '/sources/tieba');
+    return Response.json({
+      title: '标题5个字QAQ',
+      forum: '火考子',
+      text: '头发没画好QAQ',
+      images: ['data:image/png;base64,iVBORw0KGgo='],
+    });
+  });
+  const env = {
+    FEISHU_BRIDGE_URL: 'https://bridge.example.org',
+    FEISHU_BRIDGE_TOKEN: 'bridge-secret',
+    AI: {
+      run: async (_model, input) => {
+        const parsed = JSON.parse(typeof input.messages[1].content === 'string' ? input.messages[1].content : input.messages[1].content[0].text);
+        if (parsed.现有标签池) {
+          return {
+            response: {
+              title: '头发没画好QAQ',
+              section: '同人绘画',
+              description: '贴吧首楼配图，手绘动态角色插画，人物特征鲜明。',
+              tags: ['同人', '绘画'],
+            },
+          };
+        }
+        return { response: { tags: ['绘画', '手绘'] } };
+      },
+    },
+  };
+  const entry = await generateEntry(env, {
+    ...proposed,
+    url: tiebaUrl,
+    title: '头发没画好QAQ',
+    section: '同人绘画',
+    tags: JSON.stringify(['同人']),
+  });
+  assert.equal(entry.section, '同人绘画');
+  assert(entry.tags.includes('贴吧'));
+  assert(entry.tags.includes('同人'));
+  assert(entry.tags.includes('绘画'));
 });
 
 

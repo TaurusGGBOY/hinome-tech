@@ -92,10 +92,13 @@ async function main() {
       const initialCount = expectedLinks.length;
       assert.deepEqual(await page.locator('#groups .group h2').allTextContents(), [
         '实用工具',
+        'MC创作',
         '百科资料',
         '影像档案',
         '亲历回顾',
-        '二创作品',
+        '动画短片',
+        '音乐鬼畜',
+        '同人绘画',
       ]);
       const expectedIcons = {
         火の眼: 'eye',
@@ -533,8 +536,13 @@ async function main() {
       await input.fill('MC');
       assert(await page.getByRole('link', { name: /火羽万舰纪念碑/ }).isVisible());
       assert(await page.getByRole('link', { name: /火羽MC粉丝服应援拉票/ }).isVisible());
+      await input.fill('贴吧');
+      assert(await page.getByRole('link', { name: /头发没画好QAQ/ }).isVisible());
       await page.locator('#clear').click();
-      const disallowedTags = new Set(['本人投稿', '二创', '二创作品', '实用工具', '百科资料', '影像档案', '亲历回顾']);
+      const disallowedTags = new Set([
+        '本人投稿', '二创', '二创作品',
+        '实用工具', 'MC创作', '百科资料', '影像档案', '亲历回顾', '动画短片', '音乐鬼畜', '同人绘画',
+      ]);
       const cardTagLists = await page.locator('#groups .card .tags').evaluateAll((nodes) =>
         nodes.map((el) => Array.from(el.querySelectorAll('span'), (span) => span.textContent)),
       );

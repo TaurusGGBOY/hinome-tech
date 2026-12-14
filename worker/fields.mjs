@@ -1,6 +1,6 @@
 import '../public/resources.js';
 
-export const sections = ['实用工具', '百科资料', '影像档案', '亲历回顾', '二创作品'];
+export const sections = ['实用工具', 'MC创作', '百科资料', '影像档案', '亲历回顾', '动画短片', '音乐鬼畜', '同人绘画'];
 export const disallowedTags = new Set(['本人投稿', '二创', '二创作品', ...sections]);
 
 const allowedTags = new Set(globalThis.RESOURCE_TAGS.filter((tag) => !disallowedTags.has(tag)));
