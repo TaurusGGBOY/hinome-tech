@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import http from 'node:http';
 import { timingSafeEqual } from 'node:crypto';
-import { cardCallback, handleCardAction, reviewCard, sendProgressMessage, sendReviewCard } from './feishu-cards.mjs';
+import { cardCallback, handleCardAction, reviewCard, sendOwnerMessage, sendProgressMessage, sendReviewCard } from './feishu-cards.mjs';
 import { bilibiliArticle, bilibiliSource } from './bilibili.mjs';
 
 const {
@@ -252,6 +252,9 @@ export const server = http.createServer(async (request, response) => {
         return reply(response, 503, { error: 'Progress reporting unavailable' });
       }
       return reply(response, 200, await sendProgressMessage(feishuApi, FEISHU_PROGRESS_CHAT_ID, await bodyFrom(request)));
+    }
+    if (request.method === 'POST' && request.url === '/notify') {
+      return reply(response, 200, await sendOwnerMessage(feishuApi, FEISHU_OWNER_OPEN_ID, await bodyFrom(request)));
     }
     if (request.method === 'POST' && request.url === '/approvals') {
       return reply(response, 200, await startApproval(feishu, FEISHU_OWNER_OPEN_ID, await bodyFrom(request)));

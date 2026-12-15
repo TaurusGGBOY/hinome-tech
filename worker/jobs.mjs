@@ -1,3 +1,4 @@
+import { buildCardForSubmission } from './card-review.mjs';
 import { recoveryPlan, planCard } from './recovery.mjs';
 import { disallowedTags, editedFields, editedTags, existingTags, parseCatalog, resourceTags } from './fields.mjs';
 import { query } from './security.mjs';
@@ -154,9 +155,21 @@ async function feishu(env, endpoint, body) {
 export async function refreshReviewCard(env, messageId, card) {
   try {
     await feishu(env, '/card-update', { messageId, card });
+    return true;
   } catch {
     // A repeated click resolves from D1 and can refresh the same message again.
     console.warn('Feishu review card refresh failed');
+    return false;
+  }
+}
+
+export async function sendOwnerNotice(env, payload) {
+  try {
+    await feishu(env, '/notify', payload);
+    return true;
+  } catch {
+    console.warn('Feishu owner notification failed');
+    return false;
   }
 }
 
@@ -509,7 +522,13 @@ async function processSubmission(env, row) {
     }
     throw new Error('publication_unverified');
   }
-  return advance(db, row, 'published', { published: Date.now() });
+  const publishedAt = Date.now();
+  const result = await advance(db, row, 'published', { published: publishedAt });
+  if (row.review_channel === 'card' && row.card_message_id) {
+    await refreshReviewCard(env, row.card_message_id,
+      buildCardForSubmission({ ...row, state: 'published', published: publishedAt }, 'review'));
+  }
+  return result;
 }
 
 function beijingTime(ms) {

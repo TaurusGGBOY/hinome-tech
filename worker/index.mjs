@@ -1,8 +1,8 @@
 import { Buffer } from 'node:buffer';
 import { cardCallback, handleCardAction } from '../bridge/feishu-cards.mjs';
 import { editedFields, linkKey, receiptPattern, submission } from './fields.mjs';
-import { checkPublication, claimPublication, dispatchPublications, refreshReviewCard, retryPublication, runJobs } from './jobs.mjs';
-import { applyCardAction } from './card-review.mjs';
+import { checkPublication, claimPublication, dispatchPublications, refreshReviewCard, retryPublication, runJobs, sendOwnerNotice } from './jobs.mjs';
+import { applyCardAction, buildCardForSubmission, claimCodexRepair, completeCodexRepair, getCardRefreshTargets } from './card-review.mjs';
 import { digest, equal, query } from './security.mjs';
 
 const minute = 60_000;
@@ -123,8 +123,16 @@ async function publication(request, env, ctx, path) {
     const now = Date.now();
     const completed = await query(db, `UPDATE submissions SET state = 'published', published = ?,
       next_at = ?, updated = ?, last_error = NULL, attempts = 0, lease = NULL, leased_until = NULL
-      WHERE id = ? AND state IN ('publish', 'deploy') RETURNING id`, now, now, now, row.id).first();
-    if (completed) ctx.waitUntil(dispatchPublications(env));
+      WHERE id = ? AND state IN ('publish', 'deploy') RETURNING *`, now, now, now, row.id).first();
+    if (completed) {
+      ctx.waitUntil(dispatchPublications(env));
+      if (completed.review_channel === 'card' && completed.card_message_id) {
+        ctx.waitUntil(refreshReviewCard(env, completed.card_message_id, buildCardForSubmission(completed, 'review')));
+      }
+      if (completed.plan_message && completed.plan_json) {
+        ctx.waitUntil(refreshReviewCard(env, completed.plan_message, buildCardForSubmission(completed, 'plan')));
+      }
+    }
     return [200, { accepted: true }];
   }
   return error(405, 'Method not allowed');
@@ -151,6 +159,72 @@ async function publishedUpdates(db, request) {
   }];
 }
 
+async function repairRoute(request, env, ctx, path) {
+  if (!equal(request.headers.get('Authorization'), env.REPAIR_RUNNER_TOKEN && 'Bearer ' + env.REPAIR_RUNNER_TOKEN)) {
+    return error(401, 'Unauthorized');
+  }
+  const db = env.DB;
+  if (path === '/internal/repair/claim' && request.method === 'POST') {
+    const job = await claimCodexRepair(db);
+    if (!job) return [200, { job: null }];
+    if (job.card && job.repair.message_id && ctx?.waitUntil) {
+      ctx.waitUntil(refreshReviewCard(env, job.repair.message_id, job.card));
+    }
+    return [200, { job: { repair: job.repair, submission: job.submission } }];
+  }
+  const completeMatch = /^\/internal\/repair\/([^/]+)\/complete$/.exec(path);
+  if (completeMatch) {
+    if (request.method !== 'POST') return error(405, 'Method not allowed');
+    if (!receiptPattern.test(completeMatch[1])) return error(404, 'Not found');
+    let body;
+    try {
+      body = await readJson(request);
+    } catch {
+      return error(400, 'Invalid repair result');
+    }
+    let completed;
+    try {
+      completed = await completeCodexRepair(db, completeMatch[1], body);
+    } catch {
+      return error(400, 'Invalid repair result');
+    }
+    if (!completed) return error(404, 'Not found');
+    const title = completed.submission?.title ?? completed.repair.submission_id;
+    const url = completed.submission?.url ?? '';
+    const summaryText = (completed.repair.summary || completed.repair.error ||
+      (completed.repair.status === 'done' ? '修复已完成。' : '修复失败，请检查日志。')).slice(0, 1200);
+    const noticeText = [
+      `【火市・技术科｜Codex 自动修复${completed.repair.status === 'done' ? '完成' : '失败'}】`,
+      `资源：${title}`,
+      ...(url ? [`链接：${url}`] : []),
+      `结果：${summaryText}`,
+    ].join('\n');
+    const tasks = [sendOwnerNotice(env, { id: completed.repair.id, key: crypto.randomUUID(), text: noticeText })];
+    if (completed.card && completed.repair.message_id) {
+      tasks.unshift(refreshReviewCard(env, completed.repair.message_id, completed.card));
+    }
+    if (ctx?.waitUntil) ctx.waitUntil(Promise.all(tasks));
+    return [200, { ok: true, status: completed.repair.status }];
+  }
+  const refreshMatch = /^\/internal\/card-refresh\/([^/]+)$/.exec(path);
+  if (refreshMatch) {
+    if (request.method !== 'POST') return error(405, 'Method not allowed');
+    if (!receiptPattern.test(refreshMatch[1])) return error(404, 'Not found');
+    const info = await getCardRefreshTargets(db, refreshMatch[1]);
+    if (!info) return error(404, 'Not found');
+    if (!info.targets.length) return [200, { refreshed: false, reason: 'no_card' }];
+    const refreshed = [];
+    for (const target of info.targets) {
+      if (await refreshReviewCard(env, target.messageId, target.card)) {
+        refreshed.push(target.messageId);
+      }
+    }
+    if (!refreshed.length) return error(502, 'Card refresh failed');
+    return [200, { refreshed: true, messageIds: refreshed }];
+  }
+  return error(404, 'Not found');
+}
+
 async function handle(request, env, ctx) {
   const path = new URL(request.url).pathname;
   if (path === '/feishu/card-callback' && request.method === 'POST') {
@@ -165,7 +239,19 @@ async function handle(request, env, ctx) {
       appId: env.FEISHU_APP_ID, owner: env.FEISHU_OWNER_OPEN_ID,
     }, Date.now(), reason => console.warn('Card callback rejected:', reason));
     if (!action) return error(403, 'Invalid callback');
-    return [200, await handleCardAction(action, verified => applyCardAction(env.DB, verified))];
+    const startedAt = Date.now();
+    let resolved;
+    const reply = await handleCardAction(action, async (verified) => {
+      resolved = await applyCardAction(env.DB, verified);
+      return resolved;
+    });
+    if (resolved?.card && action.messageId && ctx?.waitUntil && (
+      ['approved', 'rejected', 'accept_plan', 'stop_plan', 'published', 'repair_queued', 'repair_running'].includes(resolved.outcome) ||
+      Date.now() - startedAt >= 1000
+    )) {
+      ctx.waitUntil(refreshReviewCard(env, action.messageId, resolved.card));
+    }
+    return [200, reply];
   }
   if (path === '/internal/card-action' && request.method === 'POST') {
     if (!equal(request.headers.get('Authorization'), env.FEISHU_BRIDGE_TOKEN && 'Bearer ' + env.FEISHU_BRIDGE_TOKEN)) {
@@ -178,6 +264,9 @@ async function handle(request, env, ctx) {
     // message through the message API on the Worker's remaining lifetime.
     ctx.waitUntil(refreshReviewCard(env, action.messageId, result.card));
     return [200, { outcome: result.outcome }];
+  }
+  if (path.startsWith('/internal/repair') || path.startsWith('/internal/card-refresh/')) {
+    return repairRoute(request, env, ctx, path);
   }
   if (path.startsWith('/internal/')) return publication(request, env, ctx, path);
   if (path === '/config' && request.method === 'GET') {

@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
 import { createCipheriv, createHash, randomBytes } from 'node:crypto';
 import test from 'node:test';
+import { pollOnce } from './codex-repair-daemon.mjs';
 import worker from '../worker/index.mjs';
 import { editedTags } from '../worker/fields.mjs';
 import { inspectSource } from '../worker/source-content.mjs';
@@ -18,7 +19,7 @@ import { bilibiliArticle, bilibiliSource } from '../bridge/bilibili.mjs';
 const origin = 'https://hinome-tech.pages.dev';
 const testTime = 1_800_000_000_000;
 const owner = 'ou_test_owner';
-const migration = ['0001_recommendations.sql', '0002_published_updates.sql', '0003_review_cards.sql', '0004_progress_reports.sql', '0005_recovery.sql']
+const migration = ['0001_recommendations.sql', '0002_published_updates.sql', '0003_review_cards.sql', '0004_progress_reports.sql', '0005_recovery.sql', '0006_codex_repairs.sql']
   .map((name) => fs.readFileSync(new URL('../worker/migrations/' + name, import.meta.url), 'utf8')).join('\n');
 const proposed = {
   title: '待审核素材',
@@ -68,6 +69,7 @@ function fixture() {
   const env = {
     SITE_ORIGIN: origin, INTAKE_MODE: 'live',
     PRIVATE_KEY: 'unit-test-key', PUBLISH_TOKEN: 'unit-test-publish-token',
+    REPAIR_RUNNER_TOKEN: 'unit-test-repair-token',
     FEISHU_BRIDGE_URL: 'https://approval.example.org', FEISHU_BRIDGE_TOKEN: 'unit-test-bridge-token',
     EDGE_LIMIT: { limit: async () => ({ success: true }) },
     DB: {
@@ -89,6 +91,7 @@ function fixture() {
         'Content-Type': 'application/json',
         ...(options.internal ? { Authorization: 'Bearer ' + env.PUBLISH_TOKEN } : {}),
         ...(options.bridge ? { Authorization: 'Bearer ' + env.FEISHU_BRIDGE_TOKEN } : {}),
+        ...(options.repair ? { Authorization: 'Bearer ' + env.REPAIR_RUNNER_TOKEN } : {}),
       },
       body: body && JSON.stringify(body),
     }), env, { waitUntil: options.waitUntil ?? (() => {}) });
@@ -556,7 +559,7 @@ test('the same review card has exactly three named actions and the opinion form 
   const row = { ...proposed, id: crypto.randomUUID(), key: crypto.randomUUID(), rev: 0, test: true };
   const main = reviewCard({ ...row, view: 'main' });
   assert.deepEqual(main.body.elements.filter(({ tag }) => tag === 'button').map(({ text }) => text.content),
-    ['同意', '同意并输入意见', '拒绝']);
+    ['同意', '同意并输入意见', '拒绝', '异常排查 / Codex 修复']);
   assert.equal(main.body.elements.filter(({ tag }) => tag === 'form').length, 0);
   const opinion = reviewCard({ ...row, view: 'opinion', rev: 1 });
   const input = opinion.body.elements.find(({ tag }) => tag === 'form').elements;
@@ -1121,7 +1124,7 @@ test('source failure asks once, approval consumes one attempt, rejection is fina
   const decide = async a => (await request('/internal/card-action', a, { bridge: true })).body;
   const yes = action(0, 'accept_plan');
   assert.deepEqual(reviewCard(plans[0]).body.elements.filter(e => e.tag === 'button').map(e => e.text.content),
-    ['同意', '同意并输入意见', '拒绝']);
+    ['同意', '同意并输入意见', '拒绝', '异常排查 / Codex 修复']);
   const open = action(0, 'plan_open');
   const opened = await decide(open);
   assert.equal(opened.outcome, 'opened');
@@ -1147,7 +1150,10 @@ test('source failure asks once, approval consumes one attempt, rejection is fina
       { method: 'POST', headers: signed.headers, body: signed.body }), env, {});
     const response = await result.json();
     assert.equal(response.toast.type, 'success');
-    assert.equal(response.card.data.body.elements.some(e => e.tag === 'button'), false);
+    assert.deepEqual(
+      response.card.data.body.elements.filter(e => e.tag === 'button').map(e => e.behaviors[0].value.intent),
+      ['codex_repair'],
+    );
   };
   await Promise.all([click(), click()]);
   assert.equal(sql.prepare('SELECT opinion FROM submissions').get().opinion, '原审批意见\n最新处理意见：只取首楼');
@@ -1164,4 +1170,208 @@ test('source failure asks once, approval consumes one attempt, rejection is fina
   assert.equal(sql.prepare('SELECT state FROM submissions').get().state, 'stopped');
   assert.equal(reads, 2);
   assert.equal(plans.length, 2);
+});
+
+test('card callback schedules background refresh and publication completion updates the review card', async (t) => {
+  let now = testTime;
+  t.mock.method(Date, 'now', () => now);
+  const { env, request, sql } = fixture();
+  const config = { owner, appId: 'cli_fixture', encryptKey: 'test-encryption', verificationToken: 'test-verify' };
+  Object.assign(env, {
+    AI: { run: async () => ({ response: modelFields }) },
+    APPROVAL_MODE: 'card',
+    FEISHU_CALLBACK_ENCRYPT_KEY: config.encryptKey,
+    FEISHU_CALLBACK_VERIFICATION_TOKEN: config.verificationToken,
+    FEISHU_APP_ID: config.appId,
+    FEISHU_OWNER_OPEN_ID: owner,
+  });
+  const cardUpdates = [];
+  let publishedCatalog = '';
+  t.mock.method(globalThis, 'fetch', async (input, options) => {
+    const url = new URL(input);
+    if (url.pathname === '/card-update') {
+      cardUpdates.push(JSON.parse(options.body));
+      return Response.json({ updated: true });
+    }
+    if (url.pathname === '/recommendations.js') {
+      return new Response(publishedCatalog);
+    }
+    if (url.href === proposed.url) return new Response(sourceText);
+    return Response.json({});
+  });
+
+  assert.equal((await request('/submit', proposed)).status, 202);
+  const { id } = sql.prepare('SELECT id FROM submissions').get();
+  const key = crypto.randomUUID();
+  sql.prepare("UPDATE submissions SET state='review', card_key=?, card_issued_at=?, card_message_id='om_async_card' WHERE id=?").run(key, now, id);
+
+  const signed = encryptedCallback({
+    schema: '2.0',
+    header: { event_id: 'fixture-event-async-approve', event_type: 'card.action.trigger', app_id: config.appId, token: config.verificationToken },
+    event: {
+      operator: { open_id: owner },
+      context: { open_message_id: 'om_async_card' },
+      action: { value: { kind: 'hinome-tech-review', intent: 'approve', rev: 0, key, id } },
+    },
+  }, config, String(Math.floor(now / 1000)));
+  const bg = [];
+  const res = await worker.fetch(new Request('https://fixture.example/feishu/card-callback', {
+    method: 'POST', headers: signed.headers, body: signed.body,
+  }), env, { waitUntil: (p) => bg.push(p) });
+  assert.equal(res.status, 200);
+  await Promise.all(bg);
+  assert.equal(cardUpdates.length, 1);
+  assert.equal(cardUpdates[0].messageId, 'om_async_card');
+  assert.equal(cardUpdates[0].card.decision, 'approved');
+
+  await runJobs(env);
+  assert.equal(sql.prepare('SELECT state FROM submissions WHERE id=?').get(id).state, 'publish');
+  const claimed = await request('/internal/claim', {}, { internal: true });
+  assert.equal(claimed.body.id, id);
+  const edited = JSON.parse(sql.prepare('SELECT edited FROM submissions WHERE id=?').get(id).edited);
+  publishedCatalog = 'window.HINOME_RECOMMENDATIONS = ' + JSON.stringify([{ id, url: proposed.url, ...edited }]) + ';';
+
+  const pubBg = [];
+  const pubRes = await request('/internal/publication/' + id, {}, { internal: true, waitUntil: (p) => pubBg.push(p) });
+  assert.equal(pubRes.status, 200);
+  await Promise.all(pubBg);
+  assert.equal(cardUpdates.length, 2);
+  assert.equal(cardUpdates[1].card.published, true);
+  assert.equal(reviewCard(cardUpdates[1].card).body.elements.some((e) => e.tag === 'button'), false);
+  assert.match(JSON.stringify(reviewCard(cardUpdates[1].card)), /已发布到火市・技术科/);
+});
+
+test('codex_repair button queues repairs safely across review and plan cards, deduplicates, and notifies on completion', async (t) => {
+  let now = testTime;
+  t.mock.method(Date, 'now', () => now);
+  const { env, request, sql } = fixture();
+  env.APPROVAL_MODE = 'card';
+  env.AI = { run: async () => ({ response: modelFields }) };
+  const bridgeCalls = [];
+  t.mock.method(globalThis, 'fetch', async (input, options) => {
+    const url = new URL(input);
+    bridgeCalls.push({ path: url.pathname, body: options?.body ? JSON.parse(options.body) : null });
+    if (url.pathname === '/card-update') return Response.json({ updated: true });
+    if (url.pathname === '/notify') return Response.json({ messageId: 'om_notify_1' });
+    return Response.json({});
+  });
+
+  // 1) Review card: works even if clicked with stale rev=0 after approval already committed
+  assert.equal((await request('/submit', { ...proposed, url: 'https://example.org/repair-1' })).status, 202);
+  const firstId = sql.prepare('SELECT id FROM submissions').get().id;
+  const key1 = crypto.randomUUID();
+  sql.prepare("UPDATE submissions SET state='edit', card_key=?, card_issued_at=?, card_message_id='om_repair_card_1', card_rev=1, card_decision='approved', decided=? WHERE id=?")
+    .run(key1, now, now, firstId);
+
+  const clickRepair = (id, key, messageId, eventId, rev = 0) => request('/internal/card-action', {
+    id, key, rev, intent: 'codex_repair', messageId, eventId, actor: owner,
+  }, { bridge: true });
+
+  const queued = await clickRepair(firstId, key1, 'om_repair_card_1', 'evt-repair-1', 0);
+  assert.equal(queued.body.outcome, 'repair_queued');
+  assert.equal(queued.body.card.repair.status, 'queued');
+  assert.equal(reviewCard(queued.body.card).body.elements.some((e) => e.tag === 'button'), false);
+
+  const dup = await clickRepair(firstId, key1, 'om_repair_card_1', 'evt-repair-2', 0);
+  assert.equal(dup.body.outcome, 'repair_running');
+  assert.equal(sql.prepare('SELECT count(*) AS n FROM codex_repairs').get().n, 1);
+
+  // Claim requires REPAIR_RUNNER_TOKEN
+  assert.equal((await request('/internal/repair/claim', {}, { bridge: true })).status, 401);
+  const claimBg = [];
+  const claimed = await request('/internal/repair/claim', {}, { repair: true, waitUntil: (p) => claimBg.push(p) });
+  assert.equal(claimed.status, 200);
+  assert.equal(claimed.body.job.repair.submission_id, firstId);
+  assert.equal(claimed.body.job.submission.id, firstId);
+  assert.equal('ip_key' in claimed.body.job.submission, false);
+  await Promise.all(claimBg);
+  assert.equal(bridgeCalls.at(-1).path, '/card-update');
+  assert.equal(bridgeCalls.at(-1).body.card.repair.status, 'running');
+
+  const repairId = claimed.body.job.repair.id;
+  const completeBg = [];
+  const completed = await request(`/internal/repair/${repairId}/complete`, {
+    ok: true, summary: '已修复卡片回调超时并补刷卡片。',
+  }, { repair: true, waitUntil: (p) => completeBg.push(p) });
+  assert.equal(completed.status, 200);
+  assert.equal(completed.body.status, 'done');
+  await Promise.all(completeBg);
+  assert(bridgeCalls.some((c) => c.path === '/notify' && c.body.text.includes('Codex 自动修复完成')));
+  assert(bridgeCalls.some((c) => c.path === '/card-update' && c.body.card.repair?.status === 'done'));
+
+  // Manual card refresh endpoint
+  const refresh = await request(`/internal/card-refresh/${firstId}`, {}, { repair: true });
+  assert.equal(refresh.status, 200);
+  assert.equal(refresh.body.refreshed, true);
+
+  // 2) Plan card and terminal guardrails
+  assert.equal((await request('/submit', { ...proposed, url: 'https://example.org/repair-2' })).status, 202);
+  const secondId = sql.prepare('SELECT id FROM submissions WHERE id <> ?').get(firstId).id;
+  const planKey = crypto.randomUUID();
+  const planJson = JSON.stringify({ stage: 'edit', reason: '来源失败', proposal: '建议重试', rev: 0, view: 'main' });
+  sql.prepare("UPDATE submissions SET state='waiting', plan_key=?, plan_json=?, plan_issued=?, plan_message='om_plan_card_2', plan_choice='accept_plan' WHERE id=?")
+    .run(planKey, planJson, now, secondId);
+  const planRepair = await clickRepair(secondId, planKey, 'om_plan_card_2', 'evt-repair-plan', 0);
+  assert.equal(planRepair.body.outcome, 'repair_queued');
+
+  // Reaping timed-out running job
+  const claim2 = await request('/internal/repair/claim', {}, { repair: true });
+  assert.equal(claim2.body.job.repair.submission_id, secondId);
+  now += 46 * 60_000;
+  const claim3 = await request('/internal/repair/claim', {}, { repair: true });
+  assert.equal(claim3.body.job, null);
+  assert.equal(sql.prepare('SELECT status, error FROM codex_repairs WHERE id=?').get(claim2.body.job.repair.id).error, 'runner_timeout');
+
+  // Published auto-heals without queuing repair; rejected/stopped refuse repair
+  sql.prepare("UPDATE submissions SET state='published', published=? WHERE id=?").run(now, firstId);
+  const pubClick = await clickRepair(firstId, key1, 'om_repair_card_1', 'evt-repair-pub', 0);
+  assert.equal(pubClick.body.outcome, 'published');
+  assert.equal(pubClick.body.card.published, true);
+  sql.prepare("UPDATE submissions SET state='stopped', plan_choice='stop_plan' WHERE id=?").run(secondId);
+  const stoppedClick = await clickRepair(secondId, planKey, 'om_plan_card_2', 'evt-repair-stop', 0);
+  assert.equal(stoppedClick.body.outcome, 'stop_plan');
+});
+
+test('codex-repair-daemon pollOnce claims job, writes prompt, runs codex, and posts summary', async (t) => {
+  const dir = fs.mkdtempSync(join(tmpdir(), 'hinome-repair-daemon-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const tokenFile = join(dir, 'token');
+  fs.writeFileSync(tokenFile, 'secret-runner-token\n');
+  const promptFile = fileURLToPath(new URL('./codex-repair-prompt.txt', import.meta.url));
+  const requests = [];
+  let spawned = null;
+  const fakeJob = {
+    repair: { id: '11111111-1111-4111-8111-111111111111', submission_id: '22222222-2222-4222-8222-222222222222', source_kind: 'review' },
+    submission: { id: '22222222-2222-4222-8222-222222222222', title: '测试投稿', url: 'https://example.org/a', state: 'edit' },
+  };
+  const res = await pollOnce({
+    config: {
+      workerApi: 'https://worker.example',
+      stateDir: dir,
+      tokenFile,
+      repoDir: dir,
+      codexBin: '/usr/bin/true',
+      promptFile,
+      pollMs: 1000,
+      maxBackoffMs: 5000,
+      timeoutMs: 60000,
+    },
+    fetchFn: async (url, options) => {
+      requests.push({ url, auth: options.headers.Authorization, body: options.body ? JSON.parse(options.body) : null });
+      if (url.endsWith('/internal/repair/claim')) return Response.json({ job: fakeJob });
+      return Response.json({ ok: true, status: 'done' });
+    },
+    spawnCodex: async (args) => {
+      spawned = args;
+      fs.writeFileSync(args.summaryPath, '原因：测试；修复：测试完成。');
+      return { exitCode: 0, error: null };
+    },
+    log: { log() {}, error() {} },
+  });
+  assert.equal(res.claimed, true);
+  assert.equal(res.ok, true);
+  assert(spawned.prompt.includes('测试投稿'));
+  assert.equal(requests.length, 2);
+  assert.equal(requests[1].body.ok, true);
+  assert.match(requests[1].body.summary, /原因：测试/);
 });

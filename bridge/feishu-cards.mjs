@@ -6,7 +6,7 @@ const message = /^om_[A-Za-z0-9_-]{4,120}$/;
 const chat = /^oc_[A-Za-z0-9_-]{4,120}$/;
 const event = /^[\da-z_-]{8,128}$/i;
 const fiveMinutes = 300_000;
-const actions = new Set(['plan_open', 'plan_back', 'plan_submit', 'accept_plan', 'stop_plan', 'approve', 'open_opinion', 'open_reject', 'back', 'submit_opinion', 'submit_reject']);
+const actions = new Set(['plan_open', 'plan_back', 'plan_submit', 'accept_plan', 'stop_plan', 'approve', 'open_opinion', 'open_reject', 'back', 'submit_opinion', 'submit_reject', 'codex_repair']);
 const plain = (content) => ({ tag: 'plain_text', content });
 
 function sameValue(left, right) {
@@ -100,12 +100,34 @@ function button(text, intent, row, type = 'default', submit = false) {
   };
 }
 
+function repairElements(row) {
+  const repairStatus = row.repair?.status;
+  if (repairStatus === 'queued') {
+    return [{ tag: 'div', text: plain('已提交 Codex 修复，等待 Mac 本机执行…') }];
+  }
+  if (repairStatus === 'running') {
+    return [{ tag: 'div', text: plain('Codex 正在本机修复中，完成后会在此通知…') }];
+  }
+  const elements = [];
+  if (repairStatus === 'done') {
+    elements.push({ tag: 'div', text: plain('上次 Codex 修复已结束，如仍异常可再次触发。') });
+  } else if (repairStatus === 'failed') {
+    elements.push({ tag: 'div', text: plain('上次 Codex 修复未通过，可再次点击修复。') });
+  }
+  elements.push(button('异常排查 / Codex 修复', 'codex_repair', row, 'default'));
+  return elements;
+}
+
 export function reviewCard(row) {
   if (row.plan) {
     const elements = [row.title, row.url, row.plan.reason, row.plan.proposal].map(content =>
       ({ tag: 'div', text: plain(content) }));
-    if (row.plan.choice) {
-      elements.push({ tag: 'div', text: plain(row.plan.choice === 'accept_plan' ? '已同意本次处理' : '已拒绝，已停止') });
+    if (row.published) {
+      elements.push({ tag: 'div', text: plain('已发布到火市・技术科') });
+    } else if (row.plan.choice === 'stop_plan') {
+      elements.push({ tag: 'div', text: plain('已拒绝，已停止') });
+    } else if (row.plan.choice === 'accept_plan') {
+      elements.push({ tag: 'div', text: plain('已同意本次处理') }, ...repairElements(row));
     } else if (row.view === 'opinion') {
       elements.push({ tag: 'div', text: plain('确认后会结合你的意见重新编辑并尝试发布一次。已上线的作品不会重复发布。') },
         { tag: 'form', name: 'decision_form', elements: [
@@ -116,7 +138,8 @@ export function reviewCard(row) {
     } else {
       elements.push({ tag: 'div', text: plain('同意后只执行一次。若仍失败，会另发建议等你决定。拒绝后停止。') },
         button('同意', 'accept_plan', row, 'primary_filled'),
-        button('同意并输入意见', 'plan_open', row), button('拒绝', 'stop_plan', row, 'danger'));
+        button('同意并输入意见', 'plan_open', row), button('拒绝', 'stop_plan', row, 'danger'),
+        ...repairElements(row));
     }
     return {
       schema: '2.0', config: { update_multi: true, enable_forward: false },
@@ -134,8 +157,10 @@ export function reviewCard(row) {
   if (row.tags?.length) elements.push({ tag: 'div', text: plain('建议标签：' + row.tags.join('、')) });
   if (row.published) {
     elements.push({ tag: 'div', text: plain('已发布到火市・技术科') });
-  } else if (row.decision) {
-    elements.push({ tag: 'div', text: plain(row.decision === 'approved' ? '已同意' : '已拒绝') });
+  } else if (row.decision === 'rejected') {
+    elements.push({ tag: 'div', text: plain('已拒绝') });
+  } else if (row.decision === 'approved') {
+    elements.push({ tag: 'div', text: plain('已同意') }, ...repairElements(row));
   } else if (row.view === 'opinion' || row.view === 'reject') {
     const approve = row.view === 'opinion';
     elements.push({
@@ -151,6 +176,7 @@ export function reviewCard(row) {
       button('同意', 'approve', row, 'primary_filled'),
       button('同意并输入意见', 'open_opinion', row),
       button('拒绝', 'open_reject', row, 'danger'),
+      ...repairElements(row),
     );
   }
   return {
@@ -177,19 +203,29 @@ export async function sendReviewCard(api, owner, row) {
   return { messageId: result.message_id };
 }
 
-export async function sendProgressMessage(api, chatId, payload) {
-  if (!chat.test(chatId) || !uuid.test(payload?.id) || !uuid.test(payload?.key) ||
+async function sendTextMessage(api, receiveIdType, receiveId, payload, invalidError) {
+  if (!uuid.test(payload?.id) || !uuid.test(payload?.key) ||
       typeof payload?.text !== 'string' || !payload.text.trim() || payload.text.length > 4000) {
-    throw new Error('Invalid progress report request');
+    throw new Error(invalidError);
   }
-  const result = await api('/im/v1/messages?receive_id_type=chat_id', {
-    receive_id: chatId,
+  const result = await api('/im/v1/messages?receive_id_type=' + receiveIdType, {
+    receive_id: receiveId,
     msg_type: 'text',
     content: JSON.stringify({ text: payload.text }),
     uuid: payload.key,
   });
   if (!message.test(result?.message_id)) throw new Error('Missing Feishu message id');
   return { messageId: result.message_id };
+}
+
+export async function sendProgressMessage(api, chatId, payload) {
+  if (!chat.test(chatId)) throw new Error('Invalid progress report request');
+  return sendTextMessage(api, 'chat_id', chatId, payload, 'Invalid progress report request');
+}
+
+export async function sendOwnerMessage(api, owner, payload) {
+  if (!owner) throw new Error('Invalid owner notification request');
+  return sendTextMessage(api, 'open_id', owner, payload, 'Invalid owner notification request');
 }
 
 export async function handleCardAction(action, dispatch) {
@@ -205,6 +241,8 @@ export async function handleCardAction(action, dispatch) {
     approved: ['success', '已同意'],
     rejected: ['success', '已拒绝'],
     published: ['success', '已发布到火市・技术科'],
+    repair_queued: ['success', '已提交 Codex 修复，Mac 本机将自动启动修复。'],
+    repair_running: ['info', 'Codex 修复已在队列或运行中，请稍候。'],
     stale: ['info', '正在刷新审批状态，请按更新后的卡片操作。'],
     expired: ['warning', '这张审批卡已过期。'],
     missing: ['warning', '未找到当前审批卡。'],
