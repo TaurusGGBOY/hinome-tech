@@ -1,4 +1,4 @@
-用户在飞书审批卡片上点击了「异常排查 / Codex 修复」，触发本轮 Mac 本机 Codex 自动修复。
+用户在飞书审批卡片上点击了「又失败了 请修复」，触发本轮 Mac 本机 Codex 自动修复。
 
 请严格按以下要求排查并修复：
 1. 先阅读 `/Volumes/MacWork/Work/Projects/hinome-tech/README.md`，再检查下方 JSON 诊断上下文。

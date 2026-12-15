@@ -559,7 +559,7 @@ test('the same review card has exactly three named actions and the opinion form 
   const row = { ...proposed, id: crypto.randomUUID(), key: crypto.randomUUID(), rev: 0, test: true };
   const main = reviewCard({ ...row, view: 'main' });
   assert.deepEqual(main.body.elements.filter(({ tag }) => tag === 'button').map(({ text }) => text.content),
-    ['同意', '同意并输入意见', '拒绝', '异常排查 / Codex 修复']);
+    ['同意', '同意并输入意见', '拒绝', '又失败了 请修复']);
   assert.equal(main.body.elements.filter(({ tag }) => tag === 'form').length, 0);
   const opinion = reviewCard({ ...row, view: 'opinion', rev: 1 });
   const input = opinion.body.elements.find(({ tag }) => tag === 'form').elements;
@@ -1124,7 +1124,7 @@ test('source failure asks once, approval consumes one attempt, rejection is fina
   const decide = async a => (await request('/internal/card-action', a, { bridge: true })).body;
   const yes = action(0, 'accept_plan');
   assert.deepEqual(reviewCard(plans[0]).body.elements.filter(e => e.tag === 'button').map(e => e.text.content),
-    ['同意', '同意并输入意见', '拒绝', '异常排查 / Codex 修复']);
+    ['同意', '同意并输入意见', '拒绝', '又失败了 请修复']);
   const open = action(0, 'plan_open');
   const opened = await decide(open);
   assert.equal(opened.outcome, 'opened');

@@ -69,11 +69,11 @@ B 站图文支持桌面或手机的 `/opus/数字`、`t.bilibili.com/数字` 和
 
 ### 飞书三按钮审批卡
 
-`APPROVAL_MODE=card` 只影响启用后收到的新投稿。新单由现有自建应用私聊发送一张卡片，卡上提供「同意」「同意并输入意见」「拒绝」，以及「异常排查 / Codex 修复」按钮。前两项扩展操作在同一张卡上展开输入区，确认后才记录决策。历史单按入队时记录的渠道继续处理。新单的站长决策、消息标识、回调事件和意见均保存在私有队列。收录编辑和发布仍使用同一套工作流。
+`APPROVAL_MODE=card` 只影响启用后收到的新投稿。新单由现有自建应用私聊发送一张卡片，卡上提供「同意」「同意并输入意见」「拒绝」，以及「又失败了 请修复」按钮。前两项扩展操作在同一张卡上展开输入区，确认后才记录决策。历史单按入队时记录的渠道继续处理。新单的站长决策、消息标识、回调事件和意见均保存在私有队列。收录编辑和发布仍使用同一套工作流。
 
 在开发者后台的「事件与回调 › 回调配置」将 `card.action.trigger` 推送到 `https://hinome-tech-callback.pages.dev/feishu/card-callback`。独立 Pages 项目通过 `callback/wrangler.toml` 中的服务绑定直接调用推荐 Worker。更新此入口时从 `callback/` 运行 `wrangler pages deploy --branch main --force`。应用使用既有的应用身份消息发送权限。Worker 使用与审批服务一致的飞书回调密钥，校验签名、时间、应用和站长身份，直接写入 D1，在同一次响应中返回最新卡片，并在终态或较慢请求时通过 `waitUntil` 异步补刷原卡片；发布完成后也会自动将原卡片更新为「已发布到火市・技术科」。应用中已有的事件订阅可保持原配置。
 
-当审批卡或处理建议卡出现异常时，点击「异常排查 / Codex 修复」会把修复任务写入 `codex_repairs` 队列（若已上线则直接刷新卡片，不重复入队；若正在排队或运行中则去重提示）。Mac 本机的 LaunchAgent `com.hinome.tech.codex-repair`（运行 `scripts/codex-repair-daemon.mjs`）使用保存于 `~/Library/Application Support/HinomeTechRepair/token` 的 `REPAIR_RUNNER_TOKEN` 轮询 `POST /internal/repair/claim`，在本地仓库调用 `codex exec` 排查并修复问题后回传 `POST /internal/repair/:id/complete`，随后刷新原卡片并私信通知站长。
+当审批卡或处理建议卡出现异常时，点击「又失败了 请修复」会把修复任务写入 `codex_repairs` 队列（若已上线则直接刷新卡片，不重复入队；若正在排队或运行中则去重提示）。Mac 本机的 LaunchAgent `com.hinome.tech.codex-repair`（运行 `scripts/codex-repair-daemon.mjs`）使用保存于 `~/Library/Application Support/HinomeTechRepair/token` 的 `REPAIR_RUNNER_TOKEN` 轮询 `POST /internal/repair/claim`，在本地仓库调用 `codex exec` 排查并修复问题后回传 `POST /internal/repair/:id/complete`，随后刷新原卡片并私信通知站长。
 
 旧 Cloud Run 回调入口仍可供回退，它在后台通过审批服务刷新原卡片。若卡片刷新失败，再次点击会从 D1 读取当前状态并重试刷新。
 

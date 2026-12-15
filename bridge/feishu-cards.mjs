@@ -114,7 +114,7 @@ function repairElements(row) {
   } else if (repairStatus === 'failed') {
     elements.push({ tag: 'div', text: plain('上次 Codex 修复未通过，可再次点击修复。') });
   }
-  elements.push(button('异常排查 / Codex 修复', 'codex_repair', row, 'default'));
+  elements.push(button('又失败了 请修复', 'codex_repair', row, 'default'));
   return elements;
 }
 
