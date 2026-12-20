@@ -343,5 +343,18 @@ window.HINOME_RECOMMENDATIONS = [
       "像素风",
       "虚拟主播"
     ]
+  },
+  {
+    "id": "7a5f7542-8f09-485e-b46b-74a774d2b562",
+    "url": "https://b23.tv/QV3JelA",
+    "title": "火羽MC粉丝服|火羽圣诞八音盒 又是一年火羽姐和叁拾贰们过的圣诞节",
+    "section": "MC创作",
+    "description": "展示火羽粉丝服中的圣诞节建筑和装饰",
+    "tags": [
+      "MC",
+      "建筑",
+      "圣诞",
+      "音乐"
+    ]
   }
 ];

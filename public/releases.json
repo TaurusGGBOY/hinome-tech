@@ -1,5 +1,18 @@
 [
   {
+    "version": "v0.4.49",
+    "date": "2026-12-20",
+    "title": "资源收录",
+    "resources": [
+      {
+        "title": "火羽MC粉丝服|火羽圣诞八音盒 又是一年火羽姐和叁拾贰们过的圣诞节",
+        "url": "https://b23.tv/QV3JelA",
+        "section": "MC创作",
+        "description": "展示火羽粉丝服中的圣诞节建筑和装饰"
+      }
+    ]
+  },
+  {
     "version": "v0.4.48",
     "date": "2026-12-15",
     "title": "调整 MC创作分区顺序",
