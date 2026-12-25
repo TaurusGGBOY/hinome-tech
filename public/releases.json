@@ -1,5 +1,18 @@
 [
   {
+    "version": "v0.4.51",
+    "date": "2026-12-25",
+    "title": "资源收录",
+    "resources": [
+      {
+        "title": "火羽地图画库 · 343 款 Minecraft 地毯地图画",
+        "url": "https://huoyumc.com/",
+        "section": "实用工具",
+        "description": "Minecraft Java 地毯地图画库，包含 343 款图案"
+      }
+    ]
+  },
+  {
     "version": "v0.4.50",
     "date": "2026-12-25",
     "title": "资源收录",

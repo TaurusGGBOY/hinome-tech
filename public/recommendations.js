@@ -370,5 +370,19 @@ window.HINOME_RECOMMENDATIONS = [
       "刀剑神域",
       "巫女"
     ]
+  },
+  {
+    "id": "2c789479-346c-4e35-9681-d4b6dfeb5fc1",
+    "url": "https://huoyumc.com/",
+    "title": "火羽地图画库 · 343 款 Minecraft 地毯地图画",
+    "section": "实用工具",
+    "description": "Minecraft Java 地毯地图画库，包含 343 款图案",
+    "tags": [
+      "MC",
+      "地图画库",
+      "建筑",
+      "代表作",
+      "同人"
+    ]
   }
 ];
