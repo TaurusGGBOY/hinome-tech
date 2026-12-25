@@ -28,7 +28,7 @@ export function recoveryPlan(row) {
 export function planCard(row, plan, choice, repair = null) {
   return {
     id: row.id, title: row.title, url: row.url, section: row.section,
-    description: plan.proposal, tags: [], test: false, key: row.plan_key, rev: plan.rev ?? 0, view: plan.view ?? 'main',
+    description: plan.proposal, tags: [], test: Boolean(row.test), key: row.plan_key, rev: plan.rev ?? 0, view: plan.view ?? 'main',
     published: row.state === 'published',
     ...(repair && { repair }),
     plan: { ...plan, choice },

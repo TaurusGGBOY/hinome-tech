@@ -186,15 +186,16 @@ export function reviewCard(row) {
   };
 }
 
-export async function sendReviewCard(api, owner, row) {
+export async function sendReviewCard(api, owner, row, chatId) {
   if (!owner || !uuid.test(row?.id) || !uuid.test(row?.key) || typeof row.test !== 'boolean' ||
       !Array.isArray(row.tags) || row.tags.length > 6 ||
       ['title', 'section', 'description', 'url'].some((key) =>
         typeof row[key] !== 'string' || !row[key].trim() || row[key].length > 2048)) {
     throw new Error('Invalid card delivery request');
   }
-  const result = await api('/im/v1/messages?receive_id_type=open_id', {
-    receive_id: owner,
+  if (!row.test && !chat.test(chatId)) throw new Error('Invalid review chat');
+  const result = await api('/im/v1/messages?receive_id_type=' + (row.test ? 'open_id' : 'chat_id'), {
+    receive_id: row.test ? owner : chatId,
     msg_type: 'interactive',
     content: JSON.stringify(reviewCard({ ...row, view: 'main', rev: 0 })),
     uuid: row.key,
@@ -223,7 +224,8 @@ export async function sendProgressMessage(api, chatId, payload) {
   return sendTextMessage(api, 'chat_id', chatId, payload, 'Invalid progress report request');
 }
 
-export async function sendOwnerMessage(api, owner, payload) {
+export async function sendRepairMessage(api, owner, payload, chatId) {
+  if (payload?.test !== true) return sendProgressMessage(api, chatId, payload);
   if (!owner) throw new Error('Invalid owner notification request');
   return sendTextMessage(api, 'open_id', owner, payload, 'Invalid owner notification request');
 }

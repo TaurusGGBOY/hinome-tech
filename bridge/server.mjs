@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import http from 'node:http';
 import { timingSafeEqual } from 'node:crypto';
-import { cardCallback, handleCardAction, reviewCard, sendOwnerMessage, sendProgressMessage, sendReviewCard } from './feishu-cards.mjs';
+import { cardCallback, handleCardAction, reviewCard, sendRepairMessage, sendProgressMessage, sendReviewCard } from './feishu-cards.mjs';
 import { bilibiliArticle, bilibiliSource } from './bilibili.mjs';
 
 const {
@@ -237,7 +237,7 @@ export const server = http.createServer(async (request, response) => {
       if (![FEISHU_CALLBACK_ENCRYPT_KEY, FEISHU_CALLBACK_VERIFICATION_TOKEN, CARD_WORKER_URL, CARD_WORKER_TOKEN].every(Boolean)) {
         return reply(response, 503, { error: 'Card delivery unavailable' });
       }
-      return reply(response, 200, await sendReviewCard(feishuApi, FEISHU_OWNER_OPEN_ID, await bodyFrom(request)));
+      return reply(response, 200, await sendReviewCard(feishuApi, FEISHU_OWNER_OPEN_ID, await bodyFrom(request), FEISHU_PROGRESS_CHAT_ID));
     }
     if (request.method === 'POST' && request.url === '/card-update') {
       const { messageId, card } = await bodyFrom(request);
@@ -254,7 +254,7 @@ export const server = http.createServer(async (request, response) => {
       return reply(response, 200, await sendProgressMessage(feishuApi, FEISHU_PROGRESS_CHAT_ID, await bodyFrom(request)));
     }
     if (request.method === 'POST' && request.url === '/notify') {
-      return reply(response, 200, await sendOwnerMessage(feishuApi, FEISHU_OWNER_OPEN_ID, await bodyFrom(request)));
+      return reply(response, 200, await sendRepairMessage(feishuApi, FEISHU_OWNER_OPEN_ID, await bodyFrom(request), FEISHU_PROGRESS_CHAT_ID));
     }
     if (request.method === 'POST' && request.url === '/approvals') {
       return reply(response, 200, await startApproval(feishu, FEISHU_OWNER_OPEN_ID, await bodyFrom(request)));

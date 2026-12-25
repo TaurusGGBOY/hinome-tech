@@ -4,8 +4,8 @@ const textLimit = 6500;
 const imageLimit = 512 * 1024;
 const bilibiliHeaders = { Referer: 'https://www.bilibili.com/', 'User-Agent': 'Mozilla/5.0' };
 
-async function download(url, headers) {
-  return fetch(url, { headers, redirect: 'manual', signal: AbortSignal.timeout(8000) });
+async function download(url, headers, timeout = 8000) {
+  return fetch(url, { headers, redirect: 'manual', signal: AbortSignal.timeout(timeout) });
 }
 
 async function readBytes(response, limit) {
@@ -134,27 +134,48 @@ async function webpageContent(response, paragraphs = 'article p, main p, [role="
     await response.body?.cancel();
     throw new Error('source_unavailable');
   }
-  const bytes = await readBytes(response, 768 * 1024);
-  const source = new TextDecoder().decode(bytes);
   let title = '';
-  let text = source;
-  if (type === 'text/html') {
-    text = '';
+  let text = '';
+  if (type === 'text/plain') {
+    text = new TextDecoder().decode(await readBytes(response, 768 * 1024));
+  } else {
+    // Large inline assets can surround the article. Scan through EOF so a late
+    // video still disqualifies the page, without retaining the HTML or output.
+    const limit = 48 * 1024 * 1024;
+    if (!response.ok || !response.body || Number(response.headers.get('Content-Length')) > limit) {
+      await response.body?.cancel();
+      throw new Error('source_unavailable');
+    }
+    let remaining = limit;
+    const bounded = response.body.pipeThrough(new TransformStream({
+      transform(chunk, controller) {
+        remaining -= chunk.byteLength;
+        if (remaining < 0) throw new Error('source_unavailable');
+        controller.enqueue(chunk);
+      },
+    }));
     let embeddedVideo = false;
-    const rewriter = new HTMLRewriter()
-      .on('title', { text(node) { if (title.length < 180) title += node.text; } })
+    const filter = new HTMLRewriter()
+      .on('title', { text(node) { if (title.length < 180) title += node.text.slice(0, 180 - title.length); } })
       .on('video[src], video source[src], iframe[src*="youtube"], iframe[src*="bilibili"], iframe[src*="douyin"]', {
         element() { embeddedVideo = true; },
       })
       .on('header, nav, aside, footer, form, script, style, noscript, [hidden], [aria-hidden="true"]', {
         element(node) { node.remove(); },
-      })
+      });
+    // remove() only filters output. Read paragraphs from that filtered stream
+    // so text inside hidden elements and scripts cannot enter the model input.
+    const rewriter = new HTMLRewriter()
       .on(paragraphs, {
         text(node) {
-          if (text.length < textLimit) text += node.text + (node.lastInTextNode ? ' ' : '');
+          if (text.length < textLimit) text += node.text.slice(0, textLimit - text.length);
+          if (text.length < textLimit && node.lastInTextNode) text += ' ';
         },
       });
-    await rewriter.transform(new Response(source, { headers: { 'Content-Type': 'text/html; charset=utf-8' } })).text();
+    const filtered = filter.transform(new Response(bounded, {
+      headers: { 'Content-Type': 'text/html; charset=utf-8' },
+    }));
+    await rewriter.transform(filtered).body.pipeTo(new WritableStream({ write() {} }));
     if (embeddedVideo) throw new Error('source_unavailable');
   }
   text = textOf(text);
@@ -182,7 +203,7 @@ export async function inspectSource(value, env) {
       }
       if (/(^|\.)(youtube\.com|youtu\.be|douyin\.com|tiktok\.com|bilibili\.com)$/.test(url.hostname) &&
           !url.pathname.startsWith('/read/')) throw new Error('source_unavailable');
-      const response = await download(url);
+      const response = await download(url, undefined, 25_000);
       const location = response.headers.get('Location');
       if (response.status < 300 || response.status >= 400 || !location) return await webpageContent(response);
       await response.body?.cancel();

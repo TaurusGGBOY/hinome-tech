@@ -199,7 +199,7 @@ async function repairRoute(request, env, ctx, path) {
       ...(url ? [`链接：${url}`] : []),
       `结果：${summaryText}`,
     ].join('\n');
-    const tasks = [sendOwnerNotice(env, { id: completed.repair.id, key: crypto.randomUUID(), text: noticeText })];
+    const tasks = [sendOwnerNotice(env, { id: completed.repair.id, key: completed.repair.id, test: Boolean(completed.submission?.test), text: noticeText })];
     if (completed.card && completed.repair.message_id) {
       tasks.unshift(refreshReviewCard(env, completed.repair.message_id, completed.card));
     }

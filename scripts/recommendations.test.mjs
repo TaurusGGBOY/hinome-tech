@@ -13,7 +13,7 @@ import { editedTags } from '../worker/fields.mjs';
 import { inspectSource } from '../worker/source-content.mjs';
 import { formatProgressMessage, generateEntry, runJobs } from '../worker/jobs.mjs';
 import { approvalDecision, approvalForm, startApproval, definition } from '../bridge/server.mjs';
-import { cardCallback, handleCardAction, reviewCard, sendProgressMessage, sendReviewCard } from '../bridge/feishu-cards.mjs';
+import { cardCallback, handleCardAction, reviewCard, sendProgressMessage, sendRepairMessage, sendReviewCard } from '../bridge/feishu-cards.mjs';
 import { bilibiliArticle, bilibiliSource } from '../bridge/bilibili.mjs';
 
 const origin = 'https://hinome-tech.pages.dev';
@@ -580,6 +580,26 @@ test('the same review card has exactly three named actions and the opinion form 
   assert.equal(sends, 1);
 });
 
+test('production reviews, recovery plans and repair results share the configured group only', async () => {
+  const group = 'oc_huoyu';
+  const row = { ...proposed, id: crypto.randomUUID(), key: crypto.randomUUID(), test: false };
+  const calls = [];
+  const api = async (path, body) => {
+    calls.push([path, body.receive_id, body.uuid, body.msg_type]);
+    return { message_id: 'om_fixture_group' };
+  };
+  await sendReviewCard(api, owner, row, group);
+  await sendReviewCard(api, owner, { ...row, plan: { reason: '原因', proposal: '建议' } }, group);
+  const notice = { ...row, text: '修复完成' };
+  await sendRepairMessage(api, owner, notice, group);
+  await assert.rejects(sendReviewCard(api, owner, row, owner));
+  await assert.rejects(sendRepairMessage(api, owner, notice));
+  assert.deepEqual(calls, ['interactive', 'interactive', 'text'].map(type =>
+    ['/im/v1/messages?receive_id_type=chat_id', group, row.key, type]));
+  await sendRepairMessage(api, owner, { ...notice, test: true }, group);
+  assert.equal(calls.at(-1)[1], owner);
+});
+
 test('card-backed submissions issue no native task, and signed actions are uniquely applied', async (t) => {
   const { sql, env, request } = fixture();
   env.APPROVAL_MODE = 'card';
@@ -766,8 +786,8 @@ test('article fetch accepts only a numeric opus ID and bounded successful HTML',
   await assert.rejects(bilibiliArticle({ id }));
 });
 
-test('empty placeholder video tag does not block readable webpage content', async (t) => {
-  const html = `<!doctype html><html><head><title>日の目结界</title></head><body><main>
+test('large inline assets and an empty video placeholder do not block readable content', async (t) => {
+  const html = `<!doctype html><html><head><script>${"A".repeat(1024 * 1024)}</script><title>日の目结界</title></head><body><main>
     <p>日の目结界是一个专注于维护主播直播间互动氛围的公屏监测与守护平台。</p>
     <p>系统支持实时弹幕与醒目留言采集归档，并提供多维筛选与统计分析，帮助房管与热爱主播的观众更及时地发现异常节奏。</p>
     <video id="replayVideoPlayer" controls playsinline preload="metadata"></video>
@@ -783,10 +803,11 @@ test('empty placeholder video tag does not block readable webpage content', asyn
       return this;
     }
     transform(response) {
-      return {
-        text: async () => {
+      const handlers = this.#handlers;
+      return new Response(new ReadableStream({
+        async start(controller) {
           const body = await response.text();
-          for (const { selector, handler } of this.#handlers) {
+          for (const { selector, handler } of handlers) {
             if (selector.includes('video[src]') && handler.element) {
               // Empty placeholder <video> has no src or <source src>, so it must not match.
               assert.equal(/<video\b[^>]*\bsrc=|<source\b[^>]*\bsrc=/i.test(body), false);
@@ -797,15 +818,27 @@ test('empty placeholder video tag does not block readable webpage content', asyn
               }
             }
           }
-          return body;
+          controller.enqueue(new TextEncoder().encode(body));
+          controller.close();
         },
-      };
+      }));
     }
   };
   t.mock.method(globalThis, 'fetch', async () => new Response(html, { headers: { 'Content-Type': 'text/html; charset=utf-8' } }));
   const env = { AI: { run: async () => ({ response: { ...modelFields, tags: ['直播数据', '公屏监测'] } }) } };
   assert.deepEqual(await generateEntry(env, { ...proposed, tags: '[]' }), { ...modelFields, tags: ['直播数据', '公屏监测'] });
   assert(registeredSelectors.some((selector) => selector.includes('video[src], video source[src]')));
+});
+
+test('oversized HTML is cancelled before parsing and plain text retains its original limit', async (t) => {
+  let cancelled = 0;
+  for (const [type, size] of [['text/html', 48 * 1024 * 1024], ['text/plain', 768 * 1024]]) {
+    t.mock.method(globalThis, 'fetch', async () => new Response(new ReadableStream({
+      cancel() { cancelled++; },
+    }), { headers: { 'Content-Type': type, 'Content-Length': String(size + 1) } }));
+    await assert.rejects(inspectSource(proposed.url, {}), /source_unavailable/);
+  }
+  assert.equal(cancelled, 2);
 });
 
 test('pending reports start after ten minutes and omit the source link, with completion sent on the next tick', async (t) => {
