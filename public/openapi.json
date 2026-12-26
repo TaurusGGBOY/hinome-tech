@@ -1,0 +1,292 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "火市 技術課 (Hinome Tech) API",
+    "version": "1.0.0",
+    "description": "非官方火羽ひのめ粉丝导航与 Hinome 公开生态 Hub 的只读 REST API。资源来自 built-in resources.js 与已审核通过的 recommendations.js。另附既有投稿接口 /config 与 /submit 文档（/submit 需人工审核且严格限流）。"
+  },
+  "servers": [
+    {
+      "url": "https://hinome-tech.pages.dev"
+    }
+  ],
+  "paths": {
+    "/api/v1/catalog": {
+      "get": {
+        "operationId": "getCatalog",
+        "summary": "获取完整合并目录与标签列表",
+        "responses": {
+          "200": {
+            "description": "成功返回目录结构",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["ok", "site", "api_version", "data", "meta"],
+                  "properties": {
+                    "ok": { "const": true },
+                    "site": { "const": "hinome-tech" },
+                    "api_version": { "const": "v1" },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "groups": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "title": { "type": "string" },
+                              "count": { "type": "integer" },
+                              "items": {
+                                "type": "array",
+                                "items": { "$ref": "#/components/schemas/Resource" }
+                              }
+                            }
+                          }
+                        },
+                        "tags": {
+                          "type": "array",
+                          "items": { "type": "string" }
+                        },
+                        "total_resources": { "type": "integer" },
+                        "latest_release": {
+                          "type": ["object", "null"],
+                          "properties": {
+                            "version": { "type": "string" },
+                            "date": { "type": "string" },
+                            "title": { "type": "string" }
+                          }
+                        }
+                      }
+                    },
+                    "meta": { "$ref": "#/components/schemas/Meta" }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/resources": {
+      "get": {
+        "operationId": "searchResources",
+        "summary": "搜索或筛选资源卡片（分页）",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "description": "按标题、简介、分区、标签或别名进行 NFKC 不区分大小写多词 AND 搜索",
+            "schema": { "type": "string", "maxLength": 100 }
+          },
+          {
+            "name": "group",
+            "in": "query",
+            "description": "按分区名精确筛选，例如：实用工具、百科资料、影像档案、亲历回顾、动画短片、MC创作、音乐鬼畜、同人绘画",
+            "schema": { "type": "string" }
+          },
+          {
+            "name": "tag",
+            "in": "query",
+            "description": "按标签精确筛选（NFKC 不区分大小写）",
+            "schema": { "type": "string" }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "返回条数，默认 20，最大 50",
+            "schema": { "type": "integer", "minimum": 1, "maximum": 50, "default": 20 }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "description": "偏移量，默认 0",
+            "schema": { "type": "integer", "minimum": 0, "default": 0 }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "匹配到的资源列表",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["ok", "site", "api_version", "data", "meta"],
+                  "properties": {
+                    "ok": { "const": true },
+                    "site": { "const": "hinome-tech" },
+                    "api_version": { "const": "v1" },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "items": {
+                          "type": "array",
+                          "items": { "$ref": "#/components/schemas/Resource" }
+                        }
+                      }
+                    },
+                    "meta": { "$ref": "#/components/schemas/Meta" }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "查询参数不合法（含可选值提示）",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ErrorEnvelope" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/sites": {
+      "get": {
+        "operationId": "listPublicSites",
+        "summary": "获取 Hinome 公开生态站点矩阵与发现入口",
+        "responses": {
+          "200": {
+            "description": "公开站点列表（不含未公开站点）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["ok", "site", "api_version", "data", "meta"],
+                  "properties": {
+                    "ok": { "const": true },
+                    "site": { "const": "hinome-tech" },
+                    "api_version": { "const": "v1" },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "sites": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": { "type": "string" },
+                              "name": { "type": "string" },
+                              "url": { "type": "string", "format": "uri" },
+                              "description": { "type": "string" },
+                              "llms_txt": { "type": "string", "format": "uri" },
+                              "openapi": { "type": "string", "format": "uri" },
+                              "api_catalog": { "type": "string", "format": "uri" },
+                              "api_base": { "type": "string", "format": "uri" },
+                              "mcp": { "type": "string", "format": "uri" },
+                              "endpoints": { "type": "array", "items": { "type": "string" } },
+                              "scope_note": { "type": "string" }
+                            }
+                          }
+                        }
+                      }
+                    },
+                    "meta": { "$ref": "#/components/schemas/Meta" }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/config": {
+      "get": {
+        "operationId": "getSubmissionConfig",
+        "summary": "查询资源推荐投稿当前是否开放",
+        "responses": {
+          "200": {
+            "description": "投稿开关状态",
+            "content": {
+              "application/json": {
+                "schema": { "type": "object" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/submit": {
+      "post": {
+        "operationId": "submitRecommendation",
+        "summary": "提交资源推荐（进入站长人工审核，请勿自动批量调用）",
+        "description": "严格限流：全站 5 件/5 分钟、30 件/24 小时，积压上限 100 件；同网络与重复链接会被拦截。B 站个人空间链接会被拒绝。",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["title", "url", "section", "description"],
+                "properties": {
+                  "title": { "type": "string", "maxLength": 100 },
+                  "url": { "type": "string", "format": "uri" },
+                  "section": { "type": "string" },
+                  "description": { "type": "string", "maxLength": 800 },
+                  "tags": {
+                    "type": "array",
+                    "maxItems": 6,
+                    "items": { "type": "string" }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": { "description": "已接收进入审核队列" },
+          "400": { "description": "字段校验失败或链接为个人空间" },
+          "409": { "description": "链接已在目录中或近期已提交" },
+          "429": { "description": "触发限流" }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Resource": {
+        "type": "object",
+        "properties": {
+          "group": { "type": "string" },
+          "title": { "type": "string" },
+          "url": { "type": "string", "format": "uri" },
+          "description": { "type": "string" },
+          "tags": { "type": "array", "items": { "type": "string" } },
+          "aliases": { "type": "array", "items": { "type": "string" } },
+          "source": { "type": "string", "enum": ["builtin", "recommendation"] }
+        }
+      },
+      "Meta": {
+        "type": "object",
+        "properties": {
+          "as_of": { "type": ["string", "null"] },
+          "version": { "type": ["string", "null"] },
+          "scope_note": { "type": "string" },
+          "total": { "type": "integer" },
+          "limit": { "type": "integer" },
+          "offset": { "type": "integer" },
+          "next_offset": { "type": ["integer", "null"] }
+        }
+      },
+      "ErrorEnvelope": {
+        "type": "object",
+        "required": ["ok", "site", "api_version", "error"],
+        "properties": {
+          "ok": { "const": false },
+          "site": { "const": "hinome-tech" },
+          "api_version": { "const": "v1" },
+          "error": {
+            "type": "object",
+            "required": ["code", "message", "hint"],
+            "properties": {
+              "code": { "type": "string" },
+              "message": { "type": "string" },
+              "hint": { "type": "string" }
+            }
+          }
+        }
+      }
+    }
+  }
+}

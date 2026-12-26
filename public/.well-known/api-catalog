@@ -1,0 +1,28 @@
+{
+  "linkset": [
+    {
+      "anchor": "https://hinome-tech.pages.dev/api/v1/",
+      "service-desc": [
+        {
+          "href": "https://hinome-tech.pages.dev/openapi.json",
+          "type": "application/openapi+json"
+        }
+      ],
+      "service-doc": [
+        {
+          "href": "https://hinome-tech.pages.dev/llms.txt",
+          "type": "text/markdown"
+        }
+      ]
+    },
+    {
+      "anchor": "https://hinome-tech.pages.dev/mcp",
+      "service-doc": [
+        {
+          "href": "https://hinome-tech.pages.dev/llms.txt",
+          "type": "text/markdown"
+        }
+      ]
+    }
+  ]
+}

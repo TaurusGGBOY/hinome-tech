@@ -1,5 +1,15 @@
 [
   {
+    "version": "v0.4.52",
+    "date": "2026-12-26",
+    "title": "新增 Agent 友好只读 API、发现入口与聚合 MCP",
+    "changes": [
+      "新增 /llms.txt、/openapi.json（OpenAPI 3.1）、/.well-known/api-catalog（RFC 9727）和 /robots.txt 发现入口，并在首页添加 Link 发现头。",
+      "新增免鉴权只读 API：/api/v1/catalog、/api/v1/resources 与 /api/v1/sites，保持 resources.js 与 recommendations.js 为唯一真源。",
+      "新增聚合只读 Remote MCP（POST /mcp，Streamable HTTP JSON-RPC 2.0），串联 4 个公开 Hinome 站点的 6 个只读工具。"
+    ]
+  },
+  {
     "version": "v0.4.51",
     "date": "2026-12-25",
     "title": "资源收录",

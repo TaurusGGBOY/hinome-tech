@@ -1,0 +1,65 @@
+# 火市 技術課 (Hinome Tech)
+
+> 非官方粉丝导航与 Hinome 公开生态 Hub，汇聚与火羽ひのめ相关的实用工具、百科资料、影像档案、亲历回顾、动画短片、MC 创作、音乐鬼畜与同人绘画。同时提供跨站只读 REST API 与聚合只读 Remote MCP (`/mcp`)。
+
+## 数据口径与边界 / Scope & Notes
+
+- 本站仅收录公开链接与简短介绍；资源数据以 `resources.js`（内置目录）和 `recommendations.js`（已审核通过的推荐）为唯一真源。
+- 全部 `/api/v1/*` 接口与 `/mcp` 均为**免鉴权只读**接口，支持跨域 CORS。
+- 推荐投稿接口 `POST /submit` 仅面向人工审核流程并受严格限流（全站 5 件/5 分钟、30 件/24 小时，积压上限 100 件），**请勿让 Agent 自动批量投稿**。
+- 涉及时间或统计口径的数据（如直播字幕、舆情快照、万舰名单），请始终保留各响应 `meta.scope_note` 与深链接用于溯源。
+
+## 发现入口 / Discovery
+
+- API Catalog (RFC 9727): https://hinome-tech.pages.dev/.well-known/api-catalog
+- OpenAPI 3.1: https://hinome-tech.pages.dev/openapi.json
+- Remote MCP (Streamable HTTP, read-only): https://hinome-tech.pages.dev/mcp
+- Robots: https://hinome-tech.pages.dev/robots.txt
+
+## REST API 速查 (`/api/v1/*`)
+
+| 方法与路径 | 说明 | 关键参数 |
+| --- | --- | --- |
+| `GET /api/v1/catalog` | 获取合并后的分组目录、标签列表、资源总数与最新版本 | 无 |
+| `GET /api/v1/resources` | 搜索或筛选资源卡片（分页，默认 20，最大 50） | `q`, `group`, `tag`, `limit`, `offset` |
+| `GET /api/v1/sites` | 获取 Hinome 公开生态站点矩阵及各站发现地址 | 无 |
+| `GET /config` | 查询推荐投稿当前开放状态（已有接口） | 无 |
+| `POST /submit` | 提交资源推荐（进入站长人工审核，严格限流） | JSON `{ title, url, section, description, tags }` |
+
+### 最小示例
+
+```bash
+curl -fsS https://hinome-tech.pages.dev/api/v1/sites | jq .
+curl -fsS "https://hinome-tech.pages.dev/api/v1/resources?q=字幕&limit=10" | jq .
+curl -fsS https://hinome-tech.pages.dev/api/v1/catalog | jq '.data | {total_resources, latest_release}'
+```
+
+## 聚合只读 Remote MCP (`/mcp`)
+
+端点：`POST https://hinome-tech.pages.dev/mcp`（Streamable HTTP，无状态 JSON-RPC 2.0，无需鉴权）
+
+可用只读工具（6 个）：
+- `hinome_list_sites` — 列出 4 个 Hinome 公开站点及其发现入口
+- `hinome_search_resources` — 搜索火市・技术科资源目录
+- `hinome_search_subtitles` — 跨场检索火羽录播双语字幕
+- `hinome_get_subtitle_recording` — 分段读取单场录播双语字幕
+- `hinome_get_monitor_data` — 读取火の眼（匿名统计）概览或指定日期汇总
+- `hinome_lookup_captain` — 读取万舰的风景里程碑统计或按精确数字 UID 查询单人
+
+```bash
+curl -fsS -X POST https://hinome-tech.pages.dev/mcp \
+  -H 'Content-Type: application/json' \
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}' | jq .
+```
+
+## 生态互链 / Sibling Public Sites
+
+- **火市 技術課（生态 Hub）**: https://hinome-tech.pages.dev/llms.txt
+- **火羽录播字幕检索**: https://hinome-subtitles.pages.dev/llms.txt
+- **火の眼（直播间舆情与匿名统计）**: https://best-hinome.pages.dev/llms.txt
+- **万舰的风景（万舰纪念站）**: https://hinome-captains.pages.dev/llms.txt
+
+## 缓存与礼貌访问
+
+- 公开只读接口默认 `Cache-Control: public, max-age=300, stale-while-revalidate=3600`。
+- `/mcp` `POST` 返回 `Cache-Control: no-store`。

@@ -1,0 +1,7 @@
+User-agent: *
+Allow: /
+Allow: /llms.txt
+Allow: /openapi.json
+Allow: /.well-known/
+Allow: /api/v1/
+Allow: /mcp
